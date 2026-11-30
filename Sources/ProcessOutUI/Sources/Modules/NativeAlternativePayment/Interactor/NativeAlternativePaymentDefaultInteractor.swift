@@ -337,6 +337,11 @@ final class NativeAlternativePaymentDefaultInteractor:
             logger.debug("Ignoring attempt to confirm payment from unsupported state: \(state).")
             return
         }
+        guard currentState.task == nil else {
+            // Payment is already being moved forward, e.g. by a resolved return deep link.
+            logger.debug("Payment is already being processed, ignoring confirmation.")
+            return
+        }
         guard currentState.shouldConfirmPayment || force else {
             logger.debug("Payment was already confirmed, ignored.")
             return
@@ -1002,16 +1007,15 @@ final class NativeAlternativePaymentDefaultInteractor:
             elements: response.elements,
             redirect: response.redirect
         )
-        Task { @MainActor in
-            switch state {
-            case .idle, .started, .awaitingRedirect:
+        switch state {
+        case .awaitingCompletion(var currentState) where adapterResponse.state != .pending:
+            currentState.task?.cancel()
+            currentState.task = Task {
                 await setState(with: adapterResponse)
-            case .awaitingCompletion(let currentState) where adapterResponse.state != .pending:
-                currentState.task?.cancel()
-                await setState(with: adapterResponse)
-            default:
-                logger.info("Unable to apply resolve deep link to current state: \(state).")
             }
+            state = .awaitingCompletion(currentState)
+        default:
+            logger.info("Unable to apply resolve deep link to current state: \(state).")
         }
     }
 
