@@ -7,8 +7,8 @@
 
 extension ProcessOut {
 
-    /// The current version of this library, value is "4.45.0".
+    /// The current version of this library, value is "4.46.0".
     public static var version: String {
-        "4.45.0"
+        "4.46.0"
     }
 }
