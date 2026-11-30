@@ -16,7 +16,7 @@ struct SerialCustomerActionsServiceDecoratorTests {
         // Given
         let mockService = MockCustomerActionsService()
         mockService.handleFromClosure = { _, _ in
-            try await Task.sleep(for: .seconds(5))
+            try await Task.sleep(seconds: 5)
             return "response"
         }
         let sut = SerialCustomerActionsServiceDecorator(service: mockService)
@@ -28,7 +28,7 @@ struct SerialCustomerActionsServiceDecoratorTests {
         _ = Task {
             _ = try await sut.handle(request: Self.request(value: "request2"), threeDSService: Mock3DS2Service())
         }
-        try await Task.sleep(for: .milliseconds(500))
+        try await Task.sleep(seconds: 0.5)
 
         // Then
         #expect(mockService.handleCallsCount == 1)
@@ -41,7 +41,7 @@ struct SerialCustomerActionsServiceDecoratorTests {
         let mockService = MockCustomerActionsService()
         mockService.handleFromClosure = { _, _ in
             inFlightCounts.withLock { $0.increment() }
-            try await Task.sleep(for: .milliseconds(200))
+            try await Task.sleep(seconds: 0.2)
             inFlightCounts.withLock { $0.decrement() }
             return "response"
         }
@@ -67,18 +67,18 @@ struct SerialCustomerActionsServiceDecoratorTests {
         // Given
         let mockService = MockCustomerActionsService()
         mockService.handleFromClosure = { _, _ in
-            try await Task.sleep(for: .milliseconds(500))
+            try await Task.sleep(seconds: 0.5)
             return "response"
         }
         let sut = SerialCustomerActionsServiceDecorator(service: mockService)
         let firstHandling = Task {
             try await sut.handle(request: Self.request(value: "request1"), threeDSService: Mock3DS2Service())
         }
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(seconds: 0.1)
         let secondHandling = Task {
             try await sut.handle(request: Self.request(value: "request2"), threeDSService: Mock3DS2Service())
         }
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(seconds: 0.1)
 
         // When
         secondHandling.cancel()
@@ -100,7 +100,7 @@ struct SerialCustomerActionsServiceDecoratorTests {
         let mockService = MockCustomerActionsService()
         mockService.handleFromClosure = { request, _ in
             if request.customerAction.value == "request1" {
-                try await Task.sleep(for: .seconds(10))
+                try await Task.sleep(seconds: 10)
             }
             return "response"
         }
@@ -108,11 +108,11 @@ struct SerialCustomerActionsServiceDecoratorTests {
         let firstHandling = Task {
             try await sut.handle(request: Self.request(value: "request1"), threeDSService: Mock3DS2Service())
         }
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(seconds: 0.1)
         let secondHandling = Task {
             try await sut.handle(request: Self.request(value: "request2"), threeDSService: Mock3DS2Service())
         }
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(seconds: 0.1)
 
         // When
         firstHandling.cancel()
