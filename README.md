@@ -34,7 +34,7 @@ We welcome contributions of any kind including new features, bug fixes, and gene
 
 ### Development requirements
 
-- Xcode 26.2 or later
+- Xcode 26.6 or later
 - [Homebrew](https://brew.sh/) package manager
 
 ### Installation
