@@ -15,13 +15,40 @@ permissions:
   contents: read
 
 jobs:
-  run-tests:
-    runs-on: macos-26
+  test:
+    name: Run Tests (iOS ${{ matrix.ios }}, Xcode ${{ matrix.xcode }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-26, xcode: '26.6', ios: '15.5', deployment-target: '15.0' }
+          - { runner: macos-26, xcode: '26.6', ios: '16.4', deployment-target: '16.0' }
+          - { runner: macos-26, xcode: '26.6', ios: '17.5' }
+          - { runner: macos-26, xcode: '26.6', ios: '18.6' }
+          - { runner: macos-26, xcode: '26.6', ios: '26' }
+          - { runner: xcode-27, xcode: '27.2', ios: '27' }
+    env:
+      TEST_IOS_VERSION: ${{ matrix.ios }}
+      TEST_DEPLOYMENT_TARGET: ${{ matrix.deployment-target }}
     steps:
       - uses: actions/checkout@v4
       - name: Bootstrap Project
         uses: ./.github/actions/bootstrap-project
         with:
           test-project-constants: ${{ secrets.TEST_PROJECT_CONSTANTS }}
+          xcode-version: ${{ matrix.xcode }}
+      - name: Install Simulator Runtime
+        run: ./Scripts/Tests/InstallRuntime.sh '${{ matrix.ios }}'
       - name: Run Unit Tests
         run: source Scripts/Tests/Run.sh
+
+  # Reports the run-tests check for the whole matrix.
+  run-tests:
+    needs: test
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Test Results
+        run: '[ "${{ needs.test.result }}" = "success" ]'

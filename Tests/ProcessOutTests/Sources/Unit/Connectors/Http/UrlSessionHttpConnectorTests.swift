@@ -222,7 +222,7 @@ final class UrlSessionHttpConnectorTests {
     func execute_whenCancelled_completesWithCancellationError() async throws {
         // Given
         MockUrlProtocol.register(path: ".*") { _ in
-            try await Task.sleep(for: .seconds(2))
+            try await Task.sleep(seconds: 2)
             throw URLError(.timedOut)
         }
         requestMapper.urlRequestFromClosure = {

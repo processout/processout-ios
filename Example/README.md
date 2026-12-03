@@ -4,7 +4,7 @@ Project demonstrates multiple flows that ProcessOut framework is capable of.
 
 ## Requirements
 
-- Xcode 26.2 or later
+- Xcode 26.6 or later
 - [Homebrew](https://brew.sh) package manager
 
 ### Installation

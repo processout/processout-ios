@@ -21,7 +21,7 @@ struct AsyncUtilsTests {
 
         // When
         let value = try await withTimeout(timeout, error: Failure.timeout) {
-            try? await Task.sleep(for: .seconds(operationDuration))
+            try? await Task.sleep(seconds: operationDuration)
             return "value"
         }
 
@@ -34,7 +34,7 @@ struct AsyncUtilsTests {
         // Given
         let timeout: TimeInterval = 1
         let operation = { @Sendable in
-            try await Task.sleep(for: .seconds(10))
+            try await Task.sleep(seconds: 10)
         }
 
         // When
@@ -56,7 +56,7 @@ struct AsyncUtilsTests {
 
         // When
         try await withTimeout(timeout, error: Failure.timeout) {
-            try? await Task.sleep(for: .seconds(operationDuration))
+            try? await Task.sleep(seconds: operationDuration)
         }
     }
 
@@ -65,7 +65,7 @@ struct AsyncUtilsTests {
         // Given
         let timeout: TimeInterval = 1
         let operation = { @Sendable in
-            try await Task.sleep(for: .seconds(3))
+            try await Task.sleep(seconds: 3)
         }
 
         // When
@@ -88,7 +88,7 @@ struct AsyncUtilsTests {
         // Given
         let timeout: TimeInterval = 3
         let operation = { @Sendable in
-            try? await Task.sleep(for: .seconds(1))
+            try? await Task.sleep(seconds: 1)
             throw Failure.generic
         }
 
@@ -137,7 +137,7 @@ struct AsyncUtilsTests {
         try await withKnownIssue {
             try await retry(
                 operation: {
-                    try await Task.sleep(for: .seconds(10))
+                    try await Task.sleep(seconds: 10)
                 },
                 shouldRetry: { _ in false },
                 timeout: 1,
@@ -221,7 +221,7 @@ struct AsyncUtilsTests {
         }
 
         // When
-        try await Task.sleep(for: .seconds(1))
+        try await Task.sleep(seconds: 1)
         task.cancel()
 
         // Then
@@ -289,7 +289,7 @@ struct AsyncUtilsTests {
         let task = Task {
             try await retry(
                 operation: {
-                    try await Task.sleep(for: .seconds(1))
+                    try await Task.sleep(seconds: 1)
                 },
                 shouldRetry: { _ in
                     true
@@ -318,7 +318,7 @@ struct AsyncUtilsTests {
             _ = try await retry(
                 operation: {
                     // Non-cancellable operation that completes after timeout
-                    try? await Task.sleep(for: .seconds(2))
+                    try? await Task.sleep(seconds: 2)
                     return nil as String?
                 },
                 shouldRetry: { _ in
