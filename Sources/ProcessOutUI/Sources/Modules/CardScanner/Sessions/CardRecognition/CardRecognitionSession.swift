@@ -61,7 +61,20 @@ actor CardRecognitionSession: CameraSessionDelegate {
     // MARK: - Private Nested Types
 
     private enum Constants {
-        static let minimumConfidence: VNConfidence = 0.8
+
+        /// Minimum confidence of the detected card shape.
+        static let minimumCardShapeConfidence: VNConfidence = 0.8
+
+        /// Recognized text must have a higher confidence than this value.
+        static var minimumTextConfidence: VNConfidence {
+            // On iOS 16, Vision rates correctly recognized card text at 0.5. Other versions rate it at 1.0.
+            if #available(iOS 17, *) {
+                return 0.8
+            } else if #available(iOS 16, *) {
+                return 0.4
+            }
+            return 0.8
+        }
     }
 
     // MARK: - Private Properties
@@ -88,7 +101,7 @@ actor CardRecognitionSession: CameraSessionDelegate {
         request.minimumAspectRatio = idealAspectRatio * 0.9
         request.maximumAspectRatio = idealAspectRatio * 1.1
         request.minimumSize = 0.25
-        request.minimumConfidence = Constants.minimumConfidence
+        request.minimumConfidence = Constants.minimumCardShapeConfidence
         return request
     }
 
@@ -112,7 +125,7 @@ actor CardRecognitionSession: CameraSessionDelegate {
     private func shouldInclude(
         textObservation: VNRecognizedTextObservation, cardRectangleObservation: VNRectangleObservation?
     ) -> Bool {
-        guard textObservation.confidence > Constants.minimumConfidence else {
+        guard textObservation.confidence > Constants.minimumTextConfidence else {
             return false
         }
         guard let cardRectangleObservation else {

@@ -5,6 +5,10 @@ inputs:
     description: 'Content of test project constants file'
     type: string
     required: false
+  xcode-version:
+    description: 'Version of Xcode to select. See the select-xcode action.'
+    type: string
+    required: false
 runs:
   using: "composite"
   steps:
@@ -16,6 +20,8 @@ runs:
       shell: bash
     - name: Select Xcode Version
       uses: ./.github/actions/select-xcode
+      with:
+        xcode-version: ${{ inputs.xcode-version }}
     - name: Bootstrap Project
       run: ./Scripts/BootstrapProject.sh
       shell: bash

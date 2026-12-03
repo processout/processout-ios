@@ -35,7 +35,7 @@ struct DefaultHttpConnectorRequestMapperTests {
         let urlRequest = try await sut.urlRequest(from: request)
 
         // Then
-        #expect(urlRequest.url?.path() == request.path)
+        #expect(urlRequest.url?.path == request.path)
     }
 
     // MARK: - Request Body
@@ -122,7 +122,7 @@ struct DefaultHttpConnectorRequestMapperTests {
         let urlRequest = try await sut.urlRequest(from: request)
 
         // Then
-        #expect(urlRequest.url?.query() == "key=value")
+        #expect(urlRequest.url?.query == "key=value")
     }
 
     // MARK: - Request Headers
@@ -138,8 +138,7 @@ struct DefaultHttpConnectorRequestMapperTests {
 
         // Then
         let userAgent = urlRequest.value(forHTTPHeaderField: "user-agent")
-        let userAgentRegex = /^iOS\/4 ProcessOut iOS-Bindings\/1\.2\.3$/
-        #expect(userAgent?.firstMatch(of: userAgentRegex) != nil)
+        #expect(userAgent == "iOS/4 ProcessOut iOS-Bindings/1.2.3")
     }
 
     @Test

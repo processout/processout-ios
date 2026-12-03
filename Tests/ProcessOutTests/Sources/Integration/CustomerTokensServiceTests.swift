@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import os
 import Testing
 @testable @_spi(PO) import ProcessOut
 
@@ -87,7 +86,7 @@ struct CustomerTokensServiceTests {
             request: .init(name: UUID().uuidString, amount: 1, currency: "USD", customerId: Constants.customerId)
         )
         let token = try await createToken(verify: false)
-        let didReceiveEvent = OSAllocatedUnfairLock(uncheckedState: false)
+        let didReceiveEvent = POUnfairlyLocked(wrappedValue: false)
 
         // When
         let eventSubscription = eventEmitter.on(POCustomerTokenDeletedEvent.self) { event in
