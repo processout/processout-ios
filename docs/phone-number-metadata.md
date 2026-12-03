@@ -37,7 +37,7 @@ The script needs `git` and Swift. Both come with Xcode. The test step also needs
 
    ```bash
    xcodebuild test -project ProcessOut.xcodeproj -scheme ProcessOut \
-     -destination "$(./Scripts/Tests/Destination.swift)" \
+     -destination "platform=iOS Simulator,arch=$(uname -m),id=$(./Scripts/Tests/Simulator.sh)" \
      -only-testing:ProcessOutTests/PhoneNumberFormatterTests \
      -only-testing:ProcessOutTests/DefaultPhoneNumberMetadataProviderTests
    ```
