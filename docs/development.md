@@ -4,11 +4,12 @@ This document describes how to set up, build and test the SDK on a Mac.
 
 ## Requirements
 
-| Tool                  | Version       | Purpose                                                                    |
-| --------------------- | ------------- | -------------------------------------------------------------------------- |
-| Xcode                 | 26.6 or later | Builds the SDK.                                                            |
-| iOS simulator runtime | iOS 26        | Runs the tests. For other iOS versions, see [iOS versions](#ios-versions). |
-| [Homebrew][homebrew]  | Latest        | Installs the command-line tools that the project needs.                    |
+| Tool                  | Version       | Purpose                                                                       |
+| --------------------- | ------------- | ----------------------------------------------------------------------------- |
+| Xcode                 | 26.6 or later | Builds the SDK.                                                               |
+| iOS simulator runtime | iOS 26        | Runs the tests. For other iOS versions, see [iOS versions](#ios-versions).    |
+| [Homebrew][homebrew]  | Latest        | Installs the command-line tools that the project needs.                       |
+| [jq][jq]              | Any           | Reads the simulator lists in the test scripts. macOS 15 and later include it. |
 
 ### Homebrew
 
@@ -76,7 +77,7 @@ To test each module separately from the command line, run the following commands
 scheme in the list.
 
 ```bash
-DESTINATION="platform=iOS Simulator,arch=$(uname -m),id=$(./Scripts/Tests/Simulator.sh)"
+DESTINATION="platform=iOS Simulator,arch=$(uname -m),id=$(./Scripts/Tests/Simulator.sh)" &&
 for SCHEME in ProcessOut ProcessOutUI ProcessOutCheckout3DS ProcessOutNetcetera3DS; do
   xcodebuild test -project ProcessOut.xcodeproj -scheme "$SCHEME" -destination "$DESTINATION" -enableCodeCoverage NO
 done
@@ -99,7 +100,15 @@ Then check the unit test results of each module.
 
 To test on a different iOS version:
 
-1. Install the simulator runtime of that version:
+1. Select the Xcode version that CI uses for that iOS version. The `matrix` in `.github/workflows/test.yml` lists the
+   pairs. Xcode 27 cannot run iOS 15 to iOS 17, for example. To select an Xcode version in the current shell only,
+   set `DEVELOPER_DIR` to the `Contents/Developer` folder of that Xcode:
+
+   ```bash
+   export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
+   ```
+
+2. Install the simulator runtime of that version:
 
    ```bash
    ./Scripts/Tests/InstallRuntime.sh 16.4
@@ -107,18 +116,18 @@ To test on a different iOS version:
 
    If `xcodebuild` cannot download the runtime, for example iOS 15 with Xcode 26, the script installs it with
    [xcodes][xcodes] as root. To install `xcodes`, run `brew install xcodes`.
-2. Run the tests. If the iOS version is older than the deployment target of the test targets in `project.yml`, also
+3. Run the tests. If the iOS version is older than the deployment target of the test targets in `project.yml`, also
    set `TEST_DEPLOYMENT_TARGET`:
 
    ```bash
    TEST_IOS_VERSION=16.4 TEST_DEPLOYMENT_TARGET=16.0 ./Scripts/Tests/Run.sh
    ```
 
-To test each module separately on a different iOS version, give the version to `Simulator.sh` in the commands of
-[Running tests](#running-tests). Add the deployment target to the `xcodebuild` command, for example
-`IPHONEOS_DEPLOYMENT_TARGET=16.0`.
+To test each module on a different iOS version, give the version to `Simulator.sh` in [Running tests](#running-tests).
+Add the deployment target to the `xcodebuild` command, for example `IPHONEOS_DEPLOYMENT_TARGET=16.0`.
 
-To remove a runtime that you no longer need, run `xcrun simctl runtime delete`.
+To remove a runtime that you no longer need, run `xcrun simctl runtime delete` with the ID that
+`xcrun simctl runtime list` shows.
 
 ### CI
 
@@ -126,12 +135,13 @@ The `Test` workflow in `.github/workflows/test.yml` runs `Run.sh` on each iOS ve
 version older than the deployment target of the test targets also set `TEST_DEPLOYMENT_TARGET`. The `run-tests` check
 passes only if every job passes.
 
-To reproduce a failed job, select the Xcode version of that job. Then test the failed module with the iOS version and
-deployment target of that job, as [iOS versions](#ios-versions) describes.
+To reproduce a failed job, follow [iOS versions](#ios-versions) with the Xcode version, iOS version and deployment
+target of that job. Test only the module that failed.
 
 ## Linting
 
 To lint without a build, run `./Scripts/Lint.sh`.
 
 [homebrew]: https://brew.sh
+[jq]: https://jqlang.org
 [xcodes]: https://github.com/XcodesOrg/xcodes
