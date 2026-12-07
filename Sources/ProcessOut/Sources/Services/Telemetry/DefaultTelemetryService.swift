@@ -93,11 +93,11 @@ final class DefaultTelemetryService: TelemetryService, @unchecked Sendable {
 
     private func telemetryMetadata(configuration: TelemetryServiceConfiguration) async -> Telemetry.Metadata {
         let application = Telemetry.ApplicationMetadata(
-            name: configuration.applicationVersion, version: configuration.applicationVersion
+            name: configuration.applicationName, version: configuration.applicationVersion
         )
         let device: Telemetry.DeviceMetadata = await {
             let metadata = await deviceMetadataProvider.deviceMetadata
-            return .init(language: metadata.appLanguage, model: metadata.model, timeZone: metadata.appTimeZoneOffset)
+            return .init(language: metadata.appLanguage, model: metadata.model, timeZone: metadata.appTimezoneOffset)
         }()
         return Telemetry.Metadata(application: application, device: device)
     }

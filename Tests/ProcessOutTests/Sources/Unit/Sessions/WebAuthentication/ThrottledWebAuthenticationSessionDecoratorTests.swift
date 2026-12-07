@@ -18,7 +18,7 @@ struct ThrottledWebAuthenticationSessionDecoratorTests {
         // Given
         let mockSession = MockWebAuthenticationSession()
         mockSession.authenticateFromClosure = { _ in
-            try await Task.sleep(for: .seconds(5))
+            try await Task.sleep(seconds: 5)
             return URL(string: "response.com")!
         }
         let sut = ThrottledWebAuthenticationSessionDecorator(session: mockSession)
@@ -30,7 +30,7 @@ struct ThrottledWebAuthenticationSessionDecoratorTests {
         _ = Task {
             _ = try await sut.authenticate(using: Self.request(url: "request2.com"))
         }
-        try await Task.sleep(for: .seconds(1))
+        try await Task.sleep(seconds: 1)
 
         // Then
         #expect(mockSession.authenticateCallsCount == 1)
@@ -43,7 +43,7 @@ struct ThrottledWebAuthenticationSessionDecoratorTests {
         let mockSession = MockWebAuthenticationSession()
         mockSession.authenticateFromClosure = { _ in
             inFlightCounts.withLock { $0.increment() }
-            try await Task.sleep(for: .milliseconds(200))
+            try await Task.sleep(seconds: 0.2)
             inFlightCounts.withLock { $0.decrement() }
             return URL(string: "response.com")!
         }
@@ -67,18 +67,18 @@ struct ThrottledWebAuthenticationSessionDecoratorTests {
         // Given
         let mockSession = MockWebAuthenticationSession()
         mockSession.authenticateFromClosure = { _ in
-            try await Task.sleep(for: .seconds(1))
+            try await Task.sleep(seconds: 1)
             return URL(string: "response.com")!
         }
         let sut = ThrottledWebAuthenticationSessionDecorator(session: mockSession)
         let firstAuthentication = Task {
             try await sut.authenticate(using: Self.request(url: "request1.com"))
         }
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(seconds: 0.1)
         let secondAuthentication = Task {
             try await sut.authenticate(using: Self.request(url: "request2.com"))
         }
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(seconds: 0.1)
 
         // When
         secondAuthentication.cancel()
@@ -100,7 +100,7 @@ struct ThrottledWebAuthenticationSessionDecoratorTests {
         let mockSession = MockWebAuthenticationSession()
         mockSession.authenticateFromClosure = { request in
             if request.url.absoluteString == "request1.com" {
-                try await Task.sleep(for: .seconds(10))
+                try await Task.sleep(seconds: 10)
             }
             return URL(string: "response.com")!
         }
@@ -108,11 +108,11 @@ struct ThrottledWebAuthenticationSessionDecoratorTests {
         let firstAuthentication = Task {
             try await sut.authenticate(using: Self.request(url: "request1.com"))
         }
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(seconds: 0.1)
         let secondAuthentication = Task {
             try await sut.authenticate(using: Self.request(url: "request2.com"))
         }
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(seconds: 0.1)
 
         // When
         firstAuthentication.cancel()

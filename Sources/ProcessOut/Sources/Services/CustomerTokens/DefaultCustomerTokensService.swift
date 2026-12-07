@@ -64,14 +64,14 @@ final class DefaultCustomerTokensService: POCustomerTokensService {
         let request = request.replacing(
             thirdPartySdkVersion: request.thirdPartySdkVersion ?? threeDSService.version
         )
-        let response = try await repository.assignCustomerToken(request: request)
+        let response = try await repository.assignCustomerToken(request: .init(request: request))
         if let customerAction = response.customerAction {
             let newRequest: POAssignCustomerTokenRequest
             do throws(POFailure) {
                 let customerActionRequest = CustomerActionRequest(
                     customerAction: customerAction,
                     webAuthenticationCallback: request.webAuthenticationCallback,
-                    prefersEphemeralWebAuthenticationSession: true
+                    prefersEphemeralWebAuthenticationSession: request.prefersEphemeralWebAuthenticationSession
                 )
                 let newSource = try await customerActionsService.handle(
                     request: customerActionRequest, threeDSService: threeDSService
@@ -102,13 +102,32 @@ private extension POAssignCustomerTokenRequest { // swiftlint:disable:this no_ex
             customerId: customerId,
             tokenId: tokenId,
             source: newSource ?? source,
-            preferredScheme: preferredScheme,
+            preferredScheme: $preferredScheme.typed?.rawValue,
             verify: verify,
             invoiceId: invoiceId,
             thirdPartySdkVersion: newSdkVersion ?? thirdPartySdkVersion,
             metadata: metadata,
-            webAuthenticationCallback: webAuthenticationCallback
+            webAuthenticationCallback: webAuthenticationCallback,
+            prefersEphemeralWebAuthenticationSession: prefersEphemeralWebAuthenticationSession,
+            localeIdentifier: localeIdentifier
         )
         return updatedRequest
+    }
+}
+
+private extension AssignCustomerTokenRequest { // swiftlint:disable:this no_extension_access_modifier
+
+    init(request: POAssignCustomerTokenRequest) {
+        self.init(
+            customerId: request.customerId,
+            tokenId: request.tokenId,
+            source: request.source,
+            preferredScheme: request.$preferredScheme.typed,
+            verify: request.verify,
+            invoiceId: request.invoiceId,
+            thirdPartySdkVersion: request.thirdPartySdkVersion,
+            metadata: request.metadata,
+            localeIdentifier: request.localeIdentifier
+        )
     }
 }

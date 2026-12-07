@@ -17,6 +17,9 @@ packages:
   ThreeDS_SDK:
     url: https://github.com/netceteragroup/ios-3ds-sdk-spm
     version: 2.7.00
+  swift-cmark:
+    url: https://github.com/swiftlang/swift-cmark
+    version: 0.7.1
 targets:
   ProcessOutCoreUI:
     type: framework
@@ -70,11 +73,12 @@ targets:
     sources:
       - path: Sources/ProcessOut
     dependencies:
-      - framework: Vendor/cmark_gfm.xcframework
+      - package: swift-cmark
+        product: cmark-gfm
   ProcessOutTests:
     type: bundle.unit-test
     platform: iOS
-    deploymentTarget: "16.0"
+    deploymentTarget: "17.0"
     settings:
       TARGET_ROOT: $(PROJECT_DIR)/Tests/ProcessOutTests
     dependencies:
@@ -83,7 +87,7 @@ targets:
   ProcessOutUITests:
     type: bundle.unit-test
     platform: iOS
-    deploymentTarget: "16.0"
+    deploymentTarget: "17.0"
     settings:
       TARGET_ROOT: $(PROJECT_DIR)/Tests/ProcessOutUITests
     dependencies:
@@ -124,7 +128,7 @@ targets:
   ProcessOutCheckout3DSTests:
     type: bundle.unit-test
     platform: iOS
-    deploymentTarget: "16.0"
+    deploymentTarget: "17.0"
     settings:
       TARGET_ROOT: $(PROJECT_DIR)/Tests/ProcessOutCheckout3DSTests
     dependencies:
@@ -133,7 +137,7 @@ targets:
   ProcessOutNetcetera3DSTests:
     type: bundle.unit-test
     platform: iOS
-    deploymentTarget: "16.0"
+    deploymentTarget: "17.0"
     settings:
       TARGET_ROOT: $(PROJECT_DIR)/Tests/ProcessOutNetcetera3DSTests
     dependencies:

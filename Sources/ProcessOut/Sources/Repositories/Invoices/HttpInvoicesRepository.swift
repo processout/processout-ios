@@ -49,7 +49,7 @@ final class HttpInvoicesRepository: InvoicesRepository {
     }
 
     func authorizeInvoice(
-        request: POInvoiceAuthorizationRequest
+        request: InvoiceAuthorizationRequest
     ) async throws(POFailure) -> InvoiceAuthorizationResponse {
         let headers = [
             "X-Processout-Client-Secret": request.clientSecret

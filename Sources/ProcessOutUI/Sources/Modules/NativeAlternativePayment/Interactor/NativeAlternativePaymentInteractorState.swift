@@ -26,6 +26,9 @@ enum NativeAlternativePaymentInteractorState {
         /// Invoice information if any.
         let invoice: PONativeAlternativePaymentInvoiceV2?
 
+        /// Payment state.
+        let paymentState: PONativeAlternativePaymentStateV2
+
         /// Elements.
         var elements: [NativeAlternativePaymentResolvedElement]
 
@@ -52,6 +55,9 @@ enum NativeAlternativePaymentInteractorState {
 
         /// Invoice information if any.
         let invoice: PONativeAlternativePaymentInvoiceV2?
+
+        /// Payment state.
+        let paymentState: PONativeAlternativePaymentStateV2
 
         /// Resolved elements.
         let elements: [NativeAlternativePaymentResolvedElement]
@@ -80,6 +86,9 @@ enum NativeAlternativePaymentInteractorState {
         /// Invoice information if any.
         let invoice: PONativeAlternativePaymentInvoiceV2?
 
+        /// Payment state.
+        let paymentState: PONativeAlternativePaymentStateV2
+
         /// Resolved elements.
         let elements: [NativeAlternativePaymentResolvedElement]
 
@@ -89,7 +98,8 @@ enum NativeAlternativePaymentInteractorState {
         /// Boolean value indicating whether user should be able to manually cancel payment in current state.
         var isCancellable: Bool
 
-        /// Completion confirmation task if any.
+        /// Task that moves payment out of awaiting completion if any, either confirmation polling
+        /// or handling of a resolved return deep link.
         /// - NOTE: For internal use by interactor only.
         var task: Task<Void, Never>?
 
@@ -104,6 +114,9 @@ enum NativeAlternativePaymentInteractorState {
 
         /// Invoice information if any.
         let invoice: PONativeAlternativePaymentInvoiceV2?
+
+        /// Payment state.
+        let paymentState: PONativeAlternativePaymentStateV2
 
         /// Resolved elements.
         let elements: [NativeAlternativePaymentResolvedElement]
@@ -173,6 +186,25 @@ extension NativeAlternativePaymentInteractorState: InteractorState {
             return state.snapshot
         default:
             return nil
+        }
+    }
+
+    var paymentState: PONativeAlternativePaymentStateV2? {
+        switch self {
+        case .idle, .starting, .failure:
+            nil
+        case .started(let state):
+            state.paymentState
+        case .submitting(let state):
+            state.snapshot.paymentState
+        case .awaitingRedirect(let state):
+            state.paymentState
+        case .redirecting(let state):
+            state.snapshot.paymentState
+        case .awaitingCompletion(let state):
+            state.paymentState
+        case .completed(let state):
+            state.paymentState
         }
     }
 

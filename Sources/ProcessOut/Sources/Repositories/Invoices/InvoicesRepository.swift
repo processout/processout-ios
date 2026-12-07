@@ -19,7 +19,7 @@ protocol InvoicesRepository: PORepository {
 
     /// Performs invoice authorization with given request.
     func authorizeInvoice(
-        request: POInvoiceAuthorizationRequest
+        request: InvoiceAuthorizationRequest
     ) async throws(POFailure) -> InvoiceAuthorizationResponse
 
     /// Continue alternative payment.

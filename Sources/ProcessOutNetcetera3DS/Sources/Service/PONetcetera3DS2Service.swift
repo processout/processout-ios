@@ -5,6 +5,8 @@
 //  Created by Andrii Vysotskyi on 22.04.2025.
 //
 
+// swiftlint:disable type_body_length
+
 @_spi(PO) import ProcessOut
 @_spi(PO) import NetceteraShim
 import ThreeDS_SDK
@@ -17,7 +19,7 @@ import ThreeDS_SDK
 ///
 /// The Netcetera SDK does not tolerate concurrent use, so only one authentication should be
 /// running at a time across all instances of this service.
-public actor PONetcetera3DS2Service: PO3DS2Service { // swiftlint:disable:this type_body_length
+public actor PONetcetera3DS2Service: PO3DS2Service {
 
     /// Creates a new instance of `PONetcetera3DS2Service`.
     public init(
@@ -141,7 +143,8 @@ public actor PONetcetera3DS2Service: PO3DS2Service { // swiftlint:disable:this t
     // MARK: - Private Properties
 
     private let configuration: PONetcetera3DS2ServiceConfiguration
-    private let eventEmitter: POEventEmitter, logger: POLogger
+    private let eventEmitter: POEventEmitter
+    private let logger: POLogger
 
     private var state: State = .idle
     private var deepLinkObservation: AnyObject?
@@ -331,3 +334,5 @@ public actor PONetcetera3DS2Service: PO3DS2Service { // swiftlint:disable:this t
         }
     }
 }
+
+// swiftlint:enable type_body_length

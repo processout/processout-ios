@@ -71,28 +71,26 @@ final class DefaultInvoicesService: POInvoicesService {
     }
 
     func captureNativeAlternativePayment(request: PONativeAlternativePaymentCaptureRequest) async throws(POFailure) {
-        let captureTimeout = min(request.timeout ?? .greatestFiniteMagnitude, Constants.maximumCaptureTimeout)
         _ = try await retry(
             operation: { [repository] () async throws(POFailure) in
                 let request = NativeAlternativePaymentCaptureRequest(
                     invoiceId: request.invoiceId, source: request.gatewayConfigurationId
                 )
-                return try await repository.captureNativeAlternativePayment(request: request)
+                let response = try await repository.captureNativeAlternativePayment(request: request)
+                return response.state == .captured ? response : nil
             },
-            while: { result in
-                switch result {
-                case let .success(response):
-                    return response.state != .captured
-                case let .failure(failure):
-                    let retriableCodes: [POFailureCode] = [
-                        .Mobile.networkUnreachable, .Mobile.timeout, .Mobile.internal
-                    ]
-                    return retriableCodes.contains(failure.failureCode)
-                }
+            shouldRetry: { failure in
+                let retriableCodes: [POFailureCode] = [
+                    .Mobile.networkUnreachable, .Mobile.timeout, .Mobile.internal
+                ]
+                return retriableCodes.contains(failure.failureCode)
             },
-            timeout: captureTimeout,
+            timeout: min(request.timeout ?? .greatestFiniteMagnitude, Constants.maximumCaptureTimeout),
             timeoutError: POFailure(
                 message: "Unable to capture alternative payment within the expected time.", code: .Mobile.timeout
+            ),
+            cancellationError: POFailure(
+                message: "Alternative payment capture was cancelled.", code: .Mobile.cancelled
             ),
             retryStrategy: .init(function: .exponential(interval: 0.15, rate: 1.45), minimum: 3, maximum: 90)
         )
@@ -119,7 +117,7 @@ final class DefaultInvoicesService: POInvoicesService {
         let request = request.replacing(
             thirdPartySdkVersion: request.thirdPartySdkVersion ?? threeDSService.version
         )
-        let response = try await repository.authorizeInvoice(request: request)
+        let response = try await repository.authorizeInvoice(request: .init(request: request))
         guard let customerAction = response.customerAction else {
             return .init(customerTokenId: response.customerTokenId, outcome: response.outcome)
         }
@@ -160,8 +158,31 @@ private extension POInvoiceAuthorizationRequest { // swiftlint:disable:this no_e
             clientSecret: clientSecret,
             metadata: metadata,
             webAuthenticationCallback: webAuthenticationCallback,
+            prefersEphemeralWebAuthenticationSession: prefersEphemeralWebAuthenticationSession,
             localeIdentifier: localeIdentifier
         )
         return updatedRequest
+    }
+}
+
+private extension InvoiceAuthorizationRequest { // swiftlint:disable:this no_extension_access_modifier
+
+    init(request: POInvoiceAuthorizationRequest) {
+        self.init(
+            invoiceId: request.invoiceId,
+            source: request.source,
+            saveSource: request.saveSource,
+            incremental: request.incremental,
+            preferredScheme: request.$preferredScheme.typed,
+            thirdPartySdkVersion: request.thirdPartySdkVersion,
+            overrideMacBlocking: request.overrideMacBlocking,
+            initialSchemeTransactionId: request.initialSchemeTransactionId,
+            autoCaptureAt: request.autoCaptureAt,
+            captureAmount: request.captureAmount,
+            allowFallbackToSale: request.allowFallbackToSale,
+            clientSecret: request.clientSecret,
+            metadata: request.metadata,
+            localeIdentifier: request.localeIdentifier
+        )
     }
 }

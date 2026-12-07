@@ -12,7 +12,7 @@ protocol CustomerTokensRepository: PORepository {
 
     /// Assigns a token to a customer.
     func assignCustomerToken(
-        request: POAssignCustomerTokenRequest
+        request: AssignCustomerTokenRequest
     ) async throws(POFailure) -> AssignCustomerTokenResponse
 
     /// Tokenize alternative payment.

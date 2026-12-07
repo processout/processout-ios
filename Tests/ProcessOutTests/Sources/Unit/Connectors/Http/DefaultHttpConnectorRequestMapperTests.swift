@@ -35,7 +35,7 @@ struct DefaultHttpConnectorRequestMapperTests {
         let urlRequest = try await sut.urlRequest(from: request)
 
         // Then
-        #expect(urlRequest.url?.path() == request.path)
+        #expect(urlRequest.url?.path == request.path)
     }
 
     // MARK: - Request Body
@@ -64,7 +64,7 @@ struct DefaultHttpConnectorRequestMapperTests {
 
         // Then
         // swiftlint:disable:next line_length
-        let expectedBody = #"{"device":{"appLanguage":"en","appScreenHeight":2,"appScreenWidth":1,"appTimeZoneOffset":3,"channel":"test","id":"id"}}"#
+        let expectedBody = #"{"device":{"appLanguage":"en","appScreenHeight":2,"appScreenWidth":1,"appTimezoneOffset":3,"channel":"test","id":"id","platform":"test","threedsSdk":"test"}}"#
         #expect(urlRequest.httpBody == Data(expectedBody.utf8))
     }
 
@@ -81,7 +81,7 @@ struct DefaultHttpConnectorRequestMapperTests {
 
         // Then
         // swiftlint:disable:next line_length
-        let expectedBody = #"{"device":{"appLanguage":"en","appScreenHeight":2,"appScreenWidth":1,"appTimeZoneOffset":3,"channel":"test","id":"id"},"key":"value"}"#
+        let expectedBody = #"{"device":{"appLanguage":"en","appScreenHeight":2,"appScreenWidth":1,"appTimezoneOffset":3,"channel":"test","id":"id","platform":"test","threedsSdk":"test"},"key":"value"}"#
         #expect(urlRequest.httpBody == Data(expectedBody.utf8))
     }
 
@@ -122,7 +122,7 @@ struct DefaultHttpConnectorRequestMapperTests {
         let urlRequest = try await sut.urlRequest(from: request)
 
         // Then
-        #expect(urlRequest.url?.query() == "key=value")
+        #expect(urlRequest.url?.query == "key=value")
     }
 
     // MARK: - Request Headers
@@ -138,8 +138,7 @@ struct DefaultHttpConnectorRequestMapperTests {
 
         // Then
         let userAgent = urlRequest.value(forHTTPHeaderField: "user-agent")
-        let userAgentRegex = /^iOS\/4 ProcessOut iOS-Bindings\/1\.2\.3$/
-        #expect(userAgent?.firstMatch(of: userAgentRegex) != nil)
+        #expect(userAgent == "iOS/4 ProcessOut iOS-Bindings/1.2.3")
     }
 
     @Test

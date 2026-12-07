@@ -29,7 +29,7 @@ final class HttpCustomerTokensRepository: CustomerTokensRepository {
     }
 
     func assignCustomerToken(
-        request: POAssignCustomerTokenRequest
+        request: AssignCustomerTokenRequest
     ) async throws(POFailure) -> AssignCustomerTokenResponse {
         let httpRequest = HttpConnectorRequest<AssignCustomerTokenResponse>.put(
             path: "/customers/\(request.customerId)/tokens/\(request.tokenId)",
