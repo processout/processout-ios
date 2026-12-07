@@ -9,25 +9,25 @@ import Foundation
 
 // MARK: - Timeout
 
-/// Performs the given operation and fails with `timeoutError` if it doesn't complete within `timeout`.
-///
 /// - Warning: operation should support cancellation, otherwise calling this method has no effect.
 func withTimeout<T: Sendable, Failure: Error>(
     _ timeout: TimeInterval,
     error timeoutError: Failure,
     perform operation: @escaping @Sendable @isolated(any) () async throws(Failure) -> T
 ) async throws(Failure) -> T {
+    let isTimedOut = POUnfairlyLocked(wrappedValue: false)
     let task = Task {
         await Result(catching: operation)
     }
     let timeoutTask = Task {
-        do {
-            try await Task.sleep(seconds: timeout)
-        } catch {
-            return false // Cancelled before timeout was reached.
+        try await Task.sleep(seconds: timeout)
+        isTimedOut.withLock { value in
+            value = true
+        }
+        guard !Task.isCancelled else {
+            return
         }
         task.cancel()
-        return true
     }
     let result = await withTaskCancellationHandler {
         await task.value
@@ -36,25 +36,14 @@ func withTimeout<T: Sendable, Failure: Error>(
         timeoutTask.cancel()
     }
     timeoutTask.cancel()
-    switch result {
-    case .success(let value):
-        return value
-    case .failure(let error):
-        throw await timeoutTask.value ? timeoutError : error
+    if case .failure = result, task.isCancelled, isTimedOut.wrappedValue {
+        throw timeoutError
     }
+    return try result.get()
 }
 
 // MARK: - Retry
 
-/// Retries the given operation until it returns a value.
-///
-/// - Parameters:
-///   - operation: operation to retry. Returns `nil` when the value isn't available yet.
-///   - shouldRetry: closure that determines whether operation should be retried after it fails with the given error.
-///   - timeout: maximum amount of time to retry for.
-///   - timeoutError: error thrown when timeout is reached.
-///   - cancellationError: error thrown when retrying stops before the value becomes available.
-///   - retryStrategy: strategy that defines delay between retries.
 @_spi(PO)
 public func retry<T: Sendable, Failure: Error>( // swiftlint:disable:this function_parameter_count
     operation: @escaping @Sendable @isolated(any) () async throws(Failure) -> T?,
