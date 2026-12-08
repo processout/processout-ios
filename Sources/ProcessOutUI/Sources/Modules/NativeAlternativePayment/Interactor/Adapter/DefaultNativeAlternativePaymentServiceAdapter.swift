@@ -24,7 +24,7 @@ final class DefaultNativeAlternativePaymentServiceAdapter: NativeAlternativePaym
 
     func continuePayment(
         with request: NativeAlternativePaymentServiceAdapterRequest
-    ) async throws -> NativeAlternativePaymentServiceAdapterResponse {
+    ) async throws(POFailure) -> NativeAlternativePaymentServiceAdapterResponse {
         switch request.flow {
         case .authorization(let flow):
             let authorizationRequest = PONativeAlternativePaymentAuthorizationRequestV2(
@@ -55,16 +55,13 @@ final class DefaultNativeAlternativePaymentServiceAdapter: NativeAlternativePaym
 
     func expectPaymentCompletion(
         with request: NativeAlternativePaymentServiceAdapterRequest
-    ) async throws -> NativeAlternativePaymentServiceAdapterResponse {
+    ) async throws(POFailure) -> NativeAlternativePaymentServiceAdapterResponse {
         try await retry(
-            operation: {
+            operation: { () async throws(POFailure) in
                 let response = try await self.continuePayment(with: request)
                 return response.state == .pending ? nil : response // Any other state is handled by caller
             },
-            shouldRetry: { error in
-                guard let failure = error as? POFailure else {
-                    return false
-                }
+            shouldRetry: { failure in
                 let retriableCodes: [POFailureCode] = [
                     .Mobile.networkUnreachable, .Mobile.timeout, .Mobile.internal
                 ]
@@ -83,7 +80,7 @@ final class DefaultNativeAlternativePaymentServiceAdapter: NativeAlternativePaym
 
     func resolveUrl(
         with request: PONativeAlternativePaymentUrlResolutionRequestV2
-    ) async throws -> PONativeAlternativePaymentUrlResolutionResponseV2 {
+    ) async throws(POFailure) -> PONativeAlternativePaymentUrlResolutionResponseV2 {
         try await invoicesService.resolveUrl(request: request)
     }
 

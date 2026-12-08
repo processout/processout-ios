@@ -23,18 +23,18 @@ final class DefaultInvoicesService: POInvoicesService {
 
     // MARK: - POInvoicesService
 
-    func createInvoice(request: POInvoiceCreationRequest) async throws -> POInvoice {
+    func createInvoice(request: POInvoiceCreationRequest) async throws(POFailure) -> POInvoice {
         try await repository.createInvoice(request: request)
     }
 
-    func invoice(request: POInvoiceRequest) async throws -> POInvoice {
+    func invoice(request: POInvoiceRequest) async throws(POFailure) -> POInvoice {
         try await repository.invoice(request: request)
     }
 
     func authorizeInvoice(
         request: POInvoiceAuthorizationRequest, threeDSService: PO3DS2Service
-    ) async throws -> POInvoiceAuthorizationResponse {
-        do {
+    ) async throws(POFailure) -> POInvoiceAuthorizationResponse {
+        do throws(POFailure) {
             let response = try await _authorizeInvoice(request: request, threeDSService: threeDSService)
             await threeDSService.clean()
             return response
@@ -46,13 +46,13 @@ final class DefaultInvoicesService: POInvoicesService {
 
     func authorizeInvoice(
         request: PONativeAlternativePaymentAuthorizationRequestV2
-    ) async throws -> PONativeAlternativePaymentAuthorizationResponseV2 {
+    ) async throws(POFailure) -> PONativeAlternativePaymentAuthorizationResponseV2 {
         try await repository.authorizeInvoice(request: request)
     }
 
     func resolveUrl(
         request: PONativeAlternativePaymentUrlResolutionRequestV2
-    ) async throws -> PONativeAlternativePaymentUrlResolutionResponseV2 {
+    ) async throws(POFailure) -> PONativeAlternativePaymentUrlResolutionResponseV2 {
         try await repository.resolveUrl(request: request)
     }
 
@@ -60,29 +60,26 @@ final class DefaultInvoicesService: POInvoicesService {
 
     func nativeAlternativePaymentMethodTransactionDetails(
         request: PONativeAlternativePaymentMethodTransactionDetailsRequest
-    ) async throws -> PONativeAlternativePaymentMethodTransactionDetails {
+    ) async throws(POFailure) -> PONativeAlternativePaymentMethodTransactionDetails {
         try await repository.nativeAlternativePaymentMethodTransactionDetails(request: request)
     }
 
     func initiatePayment(
         request: PONativeAlternativePaymentMethodRequest
-    ) async throws -> PONativeAlternativePaymentMethodResponse {
+    ) async throws(POFailure) -> PONativeAlternativePaymentMethodResponse {
         try await repository.initiatePayment(request: request)
     }
 
-    func captureNativeAlternativePayment(request: PONativeAlternativePaymentCaptureRequest) async throws {
+    func captureNativeAlternativePayment(request: PONativeAlternativePaymentCaptureRequest) async throws(POFailure) {
         _ = try await retry(
-            operation: { [repository] in
+            operation: { [repository] () async throws(POFailure) in
                 let request = NativeAlternativePaymentCaptureRequest(
                     invoiceId: request.invoiceId, source: request.gatewayConfigurationId
                 )
                 let response = try await repository.captureNativeAlternativePayment(request: request)
                 return response.state == .captured ? response : nil
             },
-            shouldRetry: { error in
-                guard let failure = error as? POFailure else {
-                    return false
-                }
+            shouldRetry: { failure in
                 let retriableCodes: [POFailureCode] = [
                     .Mobile.networkUnreachable, .Mobile.timeout, .Mobile.internal
                 ]
@@ -116,7 +113,7 @@ final class DefaultInvoicesService: POInvoicesService {
 
     private func _authorizeInvoice(
         request: POInvoiceAuthorizationRequest, threeDSService: PO3DS2Service
-    ) async throws -> POInvoiceAuthorizationResponse {
+    ) async throws(POFailure) -> POInvoiceAuthorizationResponse {
         let request = request.replacing(
             thirdPartySdkVersion: request.thirdPartySdkVersion ?? threeDSService.version
         )
@@ -125,7 +122,7 @@ final class DefaultInvoicesService: POInvoicesService {
             return .init(customerTokenId: response.customerTokenId, outcome: response.outcome)
         }
         let newRequest: POInvoiceAuthorizationRequest
-        do {
+        do throws(POFailure) {
             let customerActionRequest = CustomerActionRequest(
                 customerAction: customerAction,
                 webAuthenticationCallback: request.webAuthenticationCallback,
