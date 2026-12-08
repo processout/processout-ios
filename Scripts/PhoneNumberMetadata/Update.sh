@@ -1,5 +1,7 @@
 #!/bin/bash
 
+# Downloads PhoneNumberKit at the given tag or branch and updates the phone number metadata of ProcessOut.
+
 set -euo pipefail
 
 function fail {
@@ -25,15 +27,15 @@ test $# -eq 1 || fail "Expected tag or branch reference."
 cd $WORK_DIR
 
 # Clone PhoneNumberKit (port of Google's libphonenumber)
-git clone --depth 1 --branch $1 https://github.com/marmelroy/PhoneNumberKit PhoneNumberKit
+git clone --depth 1 --branch $1 https://github.com/PhoneNumberKit/PhoneNumberKit PhoneNumberKit
 
 # Go to resources
-cd PhoneNumberKit/PhoneNumberKit/Resources/
+cd PhoneNumberKit/Sources/PhoneNumberKit/Resources/
 
 mkdir -p $OUTPUT_DIR
 
 # Postprocess metadata
 "$SCRIPT_DIR/Postprocess.swift" "PhoneNumberMetadata.json" "$OUTPUT_DIR/PhoneNumberMetadata.json"
 
-# # Write metadata
+# Write metadata version
 cp .metadata-version "$OUTPUT_DIR/PhoneNumberMetadata.version"
