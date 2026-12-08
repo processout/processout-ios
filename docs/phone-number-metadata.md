@@ -23,15 +23,16 @@ The script needs `git` and Swift. Both come with Xcode. The test step also needs
 ## Update
 
 1. Find the PhoneNumberKit release that has the metadata you need. The `.metadata-version` file in the
-   `PhoneNumberKit/Resources/` folder of a release shows its libphonenumber version.
+   `Sources/PhoneNumberKit/Resources/` folder of a release shows its libphonenumber version.
 2. From the repository root, run the script with the release tag:
 
    ```bash
-   ./Scripts/PhoneNumberMetadata/Update.sh 4.3.0
+   ./Scripts/PhoneNumberMetadata/Update.sh 5.0.16
    ```
 
    The script clones PhoneNumberKit at that tag, reduces `PhoneNumberMetadata.json`, and replaces both files in
-   `Sources/ProcessOut/Resources/PhoneNumberMetadata/`. The script also accepts a branch name.
+   `Sources/ProcessOut/Resources/PhoneNumberMetadata/`. The script also accepts a branch name. The script supports
+   releases 5.0.0 and later.
 3. Make sure that `PhoneNumberMetadata.version` shows the expected version.
 4. Run the phone number tests:
 
@@ -59,4 +60,4 @@ The command compares the file with your last commit, so run the command before y
 pull request, replace `HEAD` with the base branch of the pull request, for example `origin/master`.
 
 [libphonenumber]: https://github.com/google/libphonenumber
-[phonenumberkit]: https://github.com/marmelroy/PhoneNumberKit
+[phonenumberkit]: https://github.com/PhoneNumberKit/PhoneNumberKit
