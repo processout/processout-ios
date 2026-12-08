@@ -21,14 +21,14 @@ final class DefaultCustomerTokensService: POCustomerTokensService {
 
     // MARK: - POCustomerTokensService
 
-    func createCustomerToken(request: POCreateCustomerTokenRequest) async throws -> POCustomerToken {
+    func createCustomerToken(request: POCreateCustomerTokenRequest) async throws(POFailure) -> POCustomerToken {
         try await repository.createCustomerToken(request: request)
     }
 
     func assignCustomerToken(
         request: POAssignCustomerTokenRequest, threeDSService: PO3DS2Service
-    ) async throws -> POCustomerToken {
-        do {
+    ) async throws(POFailure) -> POCustomerToken {
+        do throws(POFailure) {
             let customerToken = try await _assignCustomerToken(request: request, threeDSService: threeDSService)
             await threeDSService.clean()
             return customerToken
@@ -40,11 +40,11 @@ final class DefaultCustomerTokensService: POCustomerTokensService {
 
     func tokenize(
         request: PONativeAlternativePaymentTokenizationRequestV2
-    ) async throws -> PONativeAlternativePaymentTokenizationResponseV2 {
+    ) async throws(POFailure) -> PONativeAlternativePaymentTokenizationResponseV2 {
         try await repository.tokenize(request: request)
     }
 
-    func deleteCustomerToken(request: PODeleteCustomerTokenRequest) async throws {
+    func deleteCustomerToken(request: PODeleteCustomerTokenRequest) async throws(POFailure) {
         try await repository.delete(request: request)
         eventEmitter.emit(event: POCustomerTokenDeletedEvent(customerId: request.customerId, tokenId: request.tokenId))
     }
@@ -60,18 +60,18 @@ final class DefaultCustomerTokensService: POCustomerTokensService {
 
     private func _assignCustomerToken(
         request: POAssignCustomerTokenRequest, threeDSService: PO3DS2Service
-    ) async throws -> POCustomerToken {
+    ) async throws(POFailure) -> POCustomerToken {
         let request = request.replacing(
             thirdPartySdkVersion: request.thirdPartySdkVersion ?? threeDSService.version
         )
-        let response = try await repository.assignCustomerToken(request: request)
+        let response = try await repository.assignCustomerToken(request: .init(request: request))
         if let customerAction = response.customerAction {
             let newRequest: POAssignCustomerTokenRequest
-            do {
+            do throws(POFailure) {
                 let customerActionRequest = CustomerActionRequest(
                     customerAction: customerAction,
                     webAuthenticationCallback: request.webAuthenticationCallback,
-                    prefersEphemeralWebAuthenticationSession: true
+                    prefersEphemeralWebAuthenticationSession: request.prefersEphemeralWebAuthenticationSession
                 )
                 let newSource = try await customerActionsService.handle(
                     request: customerActionRequest, threeDSService: threeDSService
@@ -102,13 +102,32 @@ private extension POAssignCustomerTokenRequest { // swiftlint:disable:this no_ex
             customerId: customerId,
             tokenId: tokenId,
             source: newSource ?? source,
-            preferredScheme: preferredScheme,
+            preferredScheme: $preferredScheme.typed?.rawValue,
             verify: verify,
             invoiceId: invoiceId,
             thirdPartySdkVersion: newSdkVersion ?? thirdPartySdkVersion,
             metadata: metadata,
-            webAuthenticationCallback: webAuthenticationCallback
+            webAuthenticationCallback: webAuthenticationCallback,
+            prefersEphemeralWebAuthenticationSession: prefersEphemeralWebAuthenticationSession,
+            localeIdentifier: localeIdentifier
         )
         return updatedRequest
+    }
+}
+
+private extension AssignCustomerTokenRequest { // swiftlint:disable:this no_extension_access_modifier
+
+    init(request: POAssignCustomerTokenRequest) {
+        self.init(
+            customerId: request.customerId,
+            tokenId: request.tokenId,
+            source: request.source,
+            preferredScheme: request.$preferredScheme.typed,
+            verify: request.verify,
+            invoiceId: request.invoiceId,
+            thirdPartySdkVersion: request.thirdPartySdkVersion,
+            metadata: request.metadata,
+            localeIdentifier: request.localeIdentifier
+        )
     }
 }

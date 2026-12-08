@@ -10,13 +10,15 @@ import Foundation
 // MARK: - Timeout
 
 /// - Warning: operation should support cancellation, otherwise calling this method has no effect.
-func withTimeout<T: Sendable>(
+func withTimeout<T: Sendable, Failure: Error>(
     _ timeout: TimeInterval,
-    error timeoutError: Error,
-    perform operation: @escaping @Sendable @isolated(any) () async throws -> T
-) async throws -> T {
+    error timeoutError: Failure,
+    perform operation: @escaping @Sendable @isolated(any) () async throws(Failure) -> T
+) async throws(Failure) -> T {
     let isTimedOut = POUnfairlyLocked(wrappedValue: false)
-    let task = Task(operation: operation)
+    let task = Task {
+        await Result(catching: operation)
+    }
     let timeoutTask = Task {
         try await Task.sleep(seconds: timeout)
         isTimedOut.withLock { value in
@@ -27,80 +29,54 @@ func withTimeout<T: Sendable>(
         }
         task.cancel()
     }
-    return try await withTaskCancellationHandler {
-        do {
-            let value = try await task.value
-            timeoutTask.cancel()
-            return value
-        } catch {
-            if task.isCancelled, isTimedOut.wrappedValue {
-                throw timeoutError
-            }
-            timeoutTask.cancel()
-            throw error
-        }
+    let result = await withTaskCancellationHandler {
+        await task.value
     } onCancel: {
         task.cancel()
         timeoutTask.cancel()
     }
+    timeoutTask.cancel()
+    if case .failure = result, task.isCancelled, isTimedOut.wrappedValue {
+        throw timeoutError
+    }
+    return try result.get()
 }
 
 // MARK: - Retry
 
 @_spi(PO)
-public func retry<T: Sendable>(
-    operation: @escaping @Sendable @isolated(any) () async throws -> T,
-    while condition: @escaping @Sendable (Result<T, Error>) -> Bool,
+public func retry<T: Sendable, Failure: Error>( // swiftlint:disable:this function_parameter_count
+    operation: @escaping @Sendable @isolated(any) () async throws(Failure) -> T?,
+    shouldRetry: @escaping @Sendable (Failure) -> Bool,
     timeout: TimeInterval,
-    timeoutError: Error,
-    retryStrategy: RetryStrategy? = nil
-) async throws -> T {
-    let operationBox = { @Sendable in
-        try await retry(
-            operation: operation,
-            after: await Result(catching: operation),
-            while: condition,
-            retryStrategy: retryStrategy,
-            attempt: 0
-        )
-    }
-    return try await withTimeout(timeout, error: timeoutError, perform: operationBox)
-}
-
-private func retry<T: Sendable>(
-    operation: @escaping @Sendable @isolated(any) () async throws -> T,
-    after result: Result<T, Error>,
-    while condition: @escaping (Result<T, Error>) -> Bool,
-    retryStrategy: RetryStrategy?,
-    attempt: Int
-) async throws -> T {
-    guard let retryStrategy, attempt < retryStrategy.maximumRetries, !Task.isCancelled, condition(result) else {
-        return try result.get()
-    }
-    do {
-        let delay = retryStrategy.interval(for: attempt)
-        try await Task.sleep(seconds: delay)
-    } catch {
-        // Ignored
-    }
-    return try await retry(
-        operation: operation,
-        after: await Result(catching: operation),
-        while: condition,
-        retryStrategy: retryStrategy,
-        attempt: attempt + 1
-    )
-}
-
-extension Result where Failure == Error, Success: Sendable {
-
-    // swiftlint:disable:next strict_fileprivate
-    fileprivate init(catching body: () async throws -> Success) async {
-        do {
-            let success = try await body()
-            self = .success(success)
-        } catch {
-            self = .failure(error)
-        }
+    timeoutError: Failure,
+    cancellationError: Failure,
+    retryStrategy: RetryStrategy
+) async throws(Failure) -> T {
+    try await withTimeout(timeout, error: timeoutError) { () async throws(Failure) -> T in
+        var attempt = 0
+        repeat {
+            let lastError: Failure
+            do throws(Failure) {
+                if let value = try await operation() {
+                    return value
+                }
+                // Value isn't ready yet. Thrown only if polling stops before it becomes available,
+                // i.e. on cancellation or once retries are exhausted. On timeout it is replaced.
+                lastError = cancellationError
+            } catch where shouldRetry(error) {
+                lastError = error
+            }
+            guard attempt < retryStrategy.maximumRetries, !Task.isCancelled else {
+                throw lastError
+            }
+            do {
+                let delay = retryStrategy.interval(for: attempt)
+                try await Task.sleep(seconds: delay)
+            } catch {
+                throw cancellationError
+            }
+            attempt += 1
+        } while true
     }
 }

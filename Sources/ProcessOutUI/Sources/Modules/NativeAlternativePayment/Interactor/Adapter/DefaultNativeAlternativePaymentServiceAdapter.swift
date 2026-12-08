@@ -24,7 +24,7 @@ final class DefaultNativeAlternativePaymentServiceAdapter: NativeAlternativePaym
 
     func continuePayment(
         with request: NativeAlternativePaymentServiceAdapterRequest
-    ) async throws -> NativeAlternativePaymentServiceAdapterResponse {
+    ) async throws(POFailure) -> NativeAlternativePaymentServiceAdapterResponse {
         switch request.flow {
         case .authorization(let flow):
             let authorizationRequest = PONativeAlternativePaymentAuthorizationRequestV2(
@@ -55,27 +55,25 @@ final class DefaultNativeAlternativePaymentServiceAdapter: NativeAlternativePaym
 
     func expectPaymentCompletion(
         with request: NativeAlternativePaymentServiceAdapterRequest
-    ) async throws -> NativeAlternativePaymentServiceAdapterResponse {
+    ) async throws(POFailure) -> NativeAlternativePaymentServiceAdapterResponse {
         try await retry(
-            operation: {
-                try await self.continuePayment(with: request)
+            operation: { () async throws(POFailure) in
+                let response = try await self.continuePayment(with: request)
+                let pendingStates: [PONativeAlternativePaymentStateV2] = [.pending, .authorizationPending]
+                return pendingStates.contains(response.state) ? nil : response // Any other state is handled by caller
             },
-            while: { result in
-                switch result {
-                case let .success(response):
-                    return response.state == .pending || response.state == .authorizationPending
-                case let .failure(failure as POFailure):
-                    let retriableCodes: [POFailureCode] = [
-                        .Mobile.networkUnreachable, .Mobile.timeout, .Mobile.internal
-                    ]
-                    return retriableCodes.contains(failure.failureCode)
-                case .failure:
-                    return false
-                }
+            shouldRetry: { failure in
+                let retriableCodes: [POFailureCode] = [
+                    .Mobile.networkUnreachable, .Mobile.timeout, .Mobile.internal
+                ]
+                return retriableCodes.contains(failure.failureCode)
             },
             timeout: min(paymentConfirmationTimeout, 15 * 60),
             timeoutError: POFailure(
                 message: "Unable to confirm payment completion within the expected time.", code: .Mobile.timeout
+            ),
+            cancellationError: POFailure(
+                message: "Payment completion expectation was cancelled.", code: .Mobile.cancelled
             ),
             retryStrategy: .init(function: .exponential(interval: 0.15, rate: 1.45), minimum: 3, maximum: 90)
         )
@@ -83,7 +81,7 @@ final class DefaultNativeAlternativePaymentServiceAdapter: NativeAlternativePaym
 
     func resolveUrl(
         with request: PONativeAlternativePaymentUrlResolutionRequestV2
-    ) async throws -> PONativeAlternativePaymentUrlResolutionResponseV2 {
+    ) async throws(POFailure) -> PONativeAlternativePaymentUrlResolutionResponseV2 {
         try await invoicesService.resolveUrl(request: request)
     }
 

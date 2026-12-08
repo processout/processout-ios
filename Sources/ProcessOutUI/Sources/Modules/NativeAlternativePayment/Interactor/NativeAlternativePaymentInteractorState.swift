@@ -98,7 +98,8 @@ enum NativeAlternativePaymentInteractorState {
         /// Boolean value indicating whether user should be able to manually cancel payment in current state.
         var isCancellable: Bool
 
-        /// Completion confirmation task if any.
+        /// Task that moves payment out of awaiting completion if any, either confirmation polling
+        /// or handling of a resolved return deep link.
         /// - NOTE: For internal use by interactor only.
         var task: Task<Void, Never>?
 

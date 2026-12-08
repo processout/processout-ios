@@ -54,21 +54,15 @@ final class NativeAlternativePaymentDefaultInteractor:
         logger.info("Starting native alternative payment.")
         send(event: .willStart)
         let task = Task { @MainActor in
-            let payment: NativeAlternativePaymentServiceAdapterResponse
-            do {
+            do throws(POFailure) {
                 let request = NativeAlternativePaymentServiceAdapterRequest(
                     flow: configuration.flow,
                     localeIdentifier: configuration.localization.localeOverride?.identifier
                 )
-                payment = try await serviceAdapter.continuePayment(with: request)
+                let payment = try await serviceAdapter.continuePayment(with: request)
+                await setState(with: payment)
             } catch {
                 setFailureState(error: error, paymentState: nil)
-                return
-            }
-            do {
-                try await setState(with: payment)
-            } catch {
-                setFailureState(error: error, paymentState: payment.state)
             }
         }
         state = .starting(.init(task: task))
@@ -105,7 +99,7 @@ final class NativeAlternativePaymentDefaultInteractor:
         willSubmit(parameters: Array(currentState.parameters.values))
         let task = Task { @MainActor in
             let payment: NativeAlternativePaymentServiceAdapterResponse
-            do {
+            do throws(POFailure) {
                 let values = try validatedValues(for: Array(currentState.parameters.values))
                 let request = NativeAlternativePaymentServiceAdapterRequest(
                     flow: configuration.flow,
@@ -117,24 +111,23 @@ final class NativeAlternativePaymentDefaultInteractor:
                 attemptRecoverSubmissionError(error)
                 return
             }
-            do {
-                try Task.poCheckCancellation()
-                let submittedParametersSpecifications = Array(currentState.parameters.values.map(\.specification))
-                switch payment.state {
-                case .nextStepRequired:
-                    send(event: .didSubmitParameters(
-                        .init(parameters: submittedParametersSpecifications, additionalParametersExpected: true)
-                    ))
-                    logger.debug("More parameters are expected, waiting for parameters to update.")
-                default:
-                    send(event: .didSubmitParameters(
-                        .init(parameters: submittedParametersSpecifications, additionalParametersExpected: false)
-                    ))
-                }
-                try await setState(with: payment)
-            } catch {
-                setFailureState(error: error, paymentState: payment.state)
+            guard !Task.isCancelled else {
+                logger.debug("Submission was cancelled, ignoring response.")
+                return
             }
+            let submittedParametersSpecifications = Array(currentState.parameters.values.map(\.specification))
+            switch payment.state {
+            case .nextStepRequired:
+                send(event: .didSubmitParameters(
+                    .init(parameters: submittedParametersSpecifications, additionalParametersExpected: true)
+                ))
+                logger.debug("More parameters are expected, waiting for parameters to update.")
+            default:
+                send(event: .didSubmitParameters(
+                    .init(parameters: submittedParametersSpecifications, additionalParametersExpected: false)
+                ))
+            }
+            await setState(with: payment)
         }
         state = .submitting(.init(snapshot: currentState, task: task))
     }
@@ -149,7 +142,7 @@ final class NativeAlternativePaymentDefaultInteractor:
             return
         }
         let task = Task {
-            do {
+            do throws(POFailure) {
                 try await uncheckedRedirect(to: currentState.redirect)
             } catch {
                 setFailureState(error: error, paymentState: currentState.paymentState)
@@ -208,39 +201,49 @@ final class NativeAlternativePaymentDefaultInteractor:
 
     // MARK: - State Handling
 
-    private func setState(with response: NativeAlternativePaymentServiceAdapterResponse) async throws {
-        switch response.state {
-        case .nextStepRequired:
-            if let redirect = response.redirect {
-                try await setAwaitingRedirectState(response: response, redirect: redirect)
-            } else {
-                try await setStartedState(response: response)
+    /// Applies given payment response to the current state.
+    ///
+    /// - NOTE: Failures that happen while response is being applied are reported with response's payment state.
+    private func setState(with response: NativeAlternativePaymentServiceAdapterResponse) async {
+        do throws(POFailure) {
+            switch response.state {
+            case .nextStepRequired:
+                if let redirect = response.redirect {
+                    try await setAwaitingRedirectState(response: response, redirect: redirect)
+                } else {
+                    try await setStartedState(response: response)
+                }
+            case .pending, .authorizationPending:
+                await setAwaitingCompletionState(response: response)
+            case .customerActionsCompleted:
+                try setFinalizingPaymentState(with: response)
+            case .authorized where !didRequestFinalization && response.availableActions?.contains(.capture) == true:
+                // Payment could be authorized without an explicit request, so delegate is given an opportunity
+                // to capture it.
+                try setFinalizingPaymentState(with: response)
+            case .authorized, .success:
+                await setCompletedState(response: response)
+            default:
+                logger.error("Unexpected alternative payment state: \(response.state).")
+                throw POFailure(message: "Something went wrong.", code: .Mobile.generic)
             }
-        case .pending, .authorizationPending:
-            await setAwaitingCompletionState(response: response)
-        case .customerActionsCompleted:
-            try setFinalizingPaymentState(with: response)
-        case .authorized where !didRequestFinalization && response.availableActions?.contains(.capture) == true:
-            // Payment could be authorized without an explicit request, so delegate is given an opportunity to capture it.
-            try setFinalizingPaymentState(with: response)
-        case .authorized, .success:
-            await setCompletedState(response: response)
-        default:
-            logger.error("Unexpected alternative payment state: \(response.state).")
-            throw POFailure(message: "Something went wrong.", code: .Mobile.generic)
+        } catch {
+            setFailureState(error: error, paymentState: response.state)
         }
     }
 
     // MARK: - Started State
 
-    private func setStartedState(response: NativeAlternativePaymentServiceAdapterResponse) async throws {
+    private func setStartedState(
+        response: NativeAlternativePaymentServiceAdapterResponse
+    ) async throws(POFailure) {
         let elements = try await resolve(elements: response.elements ?? [])
         let paymentMethod = await resolve(paymentMethod: response.paymentMethod)
         let parameters = await createParameters(for: response.elements ?? [])
         try Task.poCheckCancellation()
         switch state {
-        case .starting, .submitting, .redirecting, .finalizing:
-            break // todo(andrii-vysotskyi): check if more states should be supported
+        case .starting, .submitting, .redirecting, .awaitingCompletion, .finalizing:
+            break // Payment may require another step while it is awaited to complete
         default:
             logger.debug("Ignoring attempt to set started state in unsupported state: \(state).")
             return
@@ -273,6 +276,8 @@ final class NativeAlternativePaymentDefaultInteractor:
         }
         let task = Task { @MainActor in
             try? await Task.sleep(seconds: disabledFor)
+            // Allows states that are created later to schedule their own enabling.
+            cancelationEnablingTask = nil
             switch state {
             case .started(var currentState):
                 currentState.isCancellable = true
@@ -300,17 +305,16 @@ final class NativeAlternativePaymentDefaultInteractor:
     // MARK: - Awaiting Completion State
 
     private func setAwaitingCompletionState(response: NativeAlternativePaymentServiceAdapterResponse) async {
-        if case .awaitingCompletion(let currentState) = state, !currentState.shouldConfirmPayment {
-            let failure = POFailure(code: .Mobile.generic)
-            setFailureState(error: failure, paymentState: response.state)
-            return
-        }
-        do {
+        do throws(POFailure) {
             let resolvedElements = try await resolve(elements: response.elements ?? [])
             let paymentMethod = await resolve(paymentMethod: response.paymentMethod)
             try Task.poCheckCancellation()
             switch state {
             case .starting, .submitting, .redirecting, .finalizing:
+                break
+            case .awaitingCompletion:
+                // Payment could become pending again after an automatic redirect that happened while awaiting
+                // completion. Polling never resolves with a pending state, so this doesn't cause a loop.
                 break
             default:
                 logger.debug("Ignoring attempt to wait for payment confirmation from unsupported state.")
@@ -344,6 +348,11 @@ final class NativeAlternativePaymentDefaultInteractor:
             logger.debug("Ignoring attempt to confirm payment from unsupported state: \(state).")
             return
         }
+        guard currentState.task == nil else {
+            // Payment is already being moved forward, e.g. by a resolved return deep link.
+            logger.debug("Payment is already being processed, ignoring confirmation.")
+            return
+        }
         guard currentState.shouldConfirmPayment || force else {
             logger.debug("Payment was already confirmed, ignored.")
             return
@@ -353,12 +362,12 @@ final class NativeAlternativePaymentDefaultInteractor:
         }
         var newState = currentState
         newState.task = Task { @MainActor [configuration] in
-            do {
+            do throws(POFailure) {
                 let request = NativeAlternativePaymentServiceAdapterRequest(
                     flow: configuration.flow, localeIdentifier: configuration.localization.localeOverride?.identifier
                 )
                 let response = try await serviceAdapter.expectPaymentCompletion(with: request)
-                try await setState(with: response)
+                await setState(with: response)
             } catch {
                 setFailureState(error: error, paymentState: currentState.paymentState)
             }
@@ -374,16 +383,16 @@ final class NativeAlternativePaymentDefaultInteractor:
     private func setAwaitingRedirectState(
         response: NativeAlternativePaymentServiceAdapterResponse,
         redirect: PONativeAlternativePaymentRedirectV2
-    ) async throws {
+    ) async throws(POFailure) {
         if shouldConfirmRedirect(redirect, in: state) {
             let paymentMethod = await resolve(paymentMethod: response.paymentMethod)
             let elements = try await resolve(elements: response.elements ?? [])
             try Task.poCheckCancellation()
             switch state {
-            case .starting, .submitting, .redirecting, .finalizing:
-                break // todo(andrii-vysotskyi): check if more states should be supported
+            case .starting, .submitting, .redirecting, .awaitingCompletion, .finalizing:
+                break // Payment may require another step while it is awaited to complete
             default:
-                logger.debug("Ignoring attempt to set started state in unsupported state: \(state).")
+                logger.debug("Ignoring attempt to set awaiting redirect state in unsupported state: \(state).")
                 return
             }
             let newState = State.AwaitingRedirect(
@@ -415,7 +424,7 @@ final class NativeAlternativePaymentDefaultInteractor:
         }
     }
 
-    private func uncheckedRedirect(to redirect: PONativeAlternativePaymentRedirectV2) async throws {
+    private func uncheckedRedirect(to redirect: PONativeAlternativePaymentRedirectV2) async throws(POFailure) {
         try Task.poCheckCancellation() // Redirect can't be reverted once started
         delegate?.nativeAlternativePayment(
             didEmitEvent: .willStartRedirect(.init(redirect: redirect))
@@ -443,7 +452,7 @@ final class NativeAlternativePaymentDefaultInteractor:
                 localeIdentifier: configuration.localization.localeOverride?.identifier
             )
         )
-        try await setState(with: response)
+        await setState(with: response)
     }
 
     private func openDeepLink(url: URL) async -> Bool {
@@ -459,7 +468,9 @@ final class NativeAlternativePaymentDefaultInteractor:
     // MARK: - Payment Finalization
 
     /// - NOTE: Delegate is asked to finalize payment at most once.
-    private func setFinalizingPaymentState(with response: NativeAlternativePaymentServiceAdapterResponse) throws {
+    private func setFinalizingPaymentState(
+        with response: NativeAlternativePaymentServiceAdapterResponse
+    ) throws(POFailure) {
         try Task.poCheckCancellation()
         guard !didRequestFinalization else {
             // Delegate is expected to advance payment, so asking it again would most likely result in an endless loop.
@@ -480,7 +491,7 @@ final class NativeAlternativePaymentDefaultInteractor:
             paymentState: response.state, availableActions: availableActions
         )
         let task = Task { @MainActor [configuration] in
-            do {
+            do throws(POFailure) {
                 try await delegate.nativeAlternativePayment(finalizeWith: request)
                 let finalizedPaymentResponse = try await serviceAdapter.continuePayment(
                     with: .init(
@@ -488,7 +499,7 @@ final class NativeAlternativePaymentDefaultInteractor:
                         localeIdentifier: configuration.localization.localeOverride?.identifier
                     )
                 )
-                try await setState(with: finalizedPaymentResponse)
+                await setState(with: finalizedPaymentResponse)
             } catch {
                 setFailureState(error: error, paymentState: response.state)
             }
@@ -518,7 +529,7 @@ final class NativeAlternativePaymentDefaultInteractor:
     // MARK: - Completed State
 
     private func setCompletedState(response: NativeAlternativePaymentServiceAdapterResponse) async {
-        do {
+        do throws(POFailure) {
             let resolvedElements = try await resolve(elements: response.elements ?? [])
             let paymentMethod = await resolve(paymentMethod: response.paymentMethod)
             try Task.poCheckCancellation()
@@ -556,12 +567,12 @@ final class NativeAlternativePaymentDefaultInteractor:
 
     // MARK: - Submission Recovery
 
-    private func attemptRecoverSubmissionError(_ error: Error) {
+    private func attemptRecoverSubmissionError(_ failure: POFailure) {
         guard !Task.isCancelled else {
-            logger.debug("Submission was cancelled, ignoring error: \(error).")
+            logger.debug("Submission was cancelled, ignoring error: \(failure).")
             return
         }
-        logger.info("Did fail to submit parameters: \(error)")
+        logger.info("Did fail to submit parameters: \(failure)")
         var newState: State.Started
         switch state {
         case let .started(state):
@@ -570,10 +581,6 @@ final class NativeAlternativePaymentDefaultInteractor:
             newState = state.snapshot
         default:
             logger.debug("Ignoring attempt to recover submission error from unsupported state: \(state).")
-            return
-        }
-        guard let failure = error as? POFailure else {
-            setFailureState(error: error, paymentState: newState.paymentState)
             return
         }
         let invalidFields = failure.invalidFields.map { invalidFields in
@@ -595,29 +602,24 @@ final class NativeAlternativePaymentDefaultInteractor:
 
     // MARK: - Failure State
 
-    private func setFailureState(error: Error, paymentState: PONativeAlternativePaymentStateV2?) {
+    private func setFailureState(error failure: POFailure, paymentState: PONativeAlternativePaymentStateV2?) {
         guard !Task.isCancelled else {
-            logger.debug("Task is cancelled, ignoring attempt to set failure state with: \(error).")
+            logger.debug("Task is cancelled, ignoring attempt to set failure state with: \(failure).")
             return
         }
-        setFailureStateUnchecked(error: error, paymentState: paymentState)
+        setFailureStateUnchecked(error: failure, paymentState: paymentState)
     }
 
     /// Sets failure state regardless of whether current task is cancelled. Should be used for explicit requests,
     /// like cancellation, whose outcome must not depend on caller's context.
-    private func setFailureStateUnchecked(error: Error, paymentState: PONativeAlternativePaymentStateV2?) {
+    private func setFailureStateUnchecked(
+        error failure: POFailure, paymentState: PONativeAlternativePaymentStateV2?
+    ) {
         guard !state.isSink else {
-            logger.debug("Already in a sink state, ignoring attempt to set failure state with: \(error).")
+            logger.debug("Already in a sink state, ignoring attempt to set failure state with: \(failure).")
             return
         }
-        logger.warn("Did fail to process native payment: \(error)")
-        let failure: POFailure
-        if let error = error as? POFailure {
-            failure = error
-        } else {
-            logger.error("Unexpected error type: \(error)")
-            failure = POFailure(message: "Something went wrong.", code: .Mobile.generic, underlyingError: error)
-        }
+        logger.warn("Did fail to process native payment: \(failure)")
         let resolvedPaymentState = paymentState ?? state.paymentState
         state = .failure(failure)
         let failureEvent = PONativeAlternativePaymentEventV2.DidFail(
@@ -643,6 +645,8 @@ final class NativeAlternativePaymentDefaultInteractor:
         }
         let task = Task { @MainActor in
             try? await Task.sleep(seconds: disabledFor)
+            // Allows states that are created later to schedule their own enabling.
+            paymentConfirmationCancellationEnablingTask = nil
             guard case .awaitingCompletion(var newState) = state else {
                 return
             }
@@ -728,7 +732,7 @@ final class NativeAlternativePaymentDefaultInteractor:
 
     private func resolve(
         group: PONativeAlternativePaymentInstructionsGroupV2
-    ) async throws -> NativeAlternativePaymentResolvedElement.Group {
+    ) async throws(POFailure) -> NativeAlternativePaymentResolvedElement.Group {
         var resolvedInstructions: [NativeAlternativePaymentResolvedElement.Instruction] = []
         for instruction in group.instructions {
             if let resolvedInstruction = try await resolve(customerInstruction: instruction) {
@@ -740,7 +744,7 @@ final class NativeAlternativePaymentDefaultInteractor:
 
     private func resolve(
         customerInstruction: PONativeAlternativePaymentCustomerInstructionV2
-    ) async throws -> NativeAlternativePaymentResolvedElement.Instruction? {
+    ) async throws(POFailure) -> NativeAlternativePaymentResolvedElement.Instruction? {
         switch customerInstruction {
         case .barcode(let barcode):
             let minimumSize = CGSize(width: 250, height: 250)
@@ -766,7 +770,7 @@ final class NativeAlternativePaymentDefaultInteractor:
 
     private func resolve(
         elements: [PONativeAlternativePaymentElementV2]
-    ) async throws -> [NativeAlternativePaymentResolvedElement] {
+    ) async throws(POFailure) -> [NativeAlternativePaymentResolvedElement] {
         var resolvedElements: [NativeAlternativePaymentResolvedElement] = []
         for element in elements {
             if let resolvedElement = try await resolve(element: element) {
@@ -778,7 +782,7 @@ final class NativeAlternativePaymentDefaultInteractor:
 
     private func resolve(
         element: PONativeAlternativePaymentElementV2
-    ) async throws -> NativeAlternativePaymentResolvedElement? {
+    ) async throws(POFailure) -> NativeAlternativePaymentResolvedElement? {
         switch element {
         case .form(let form):
             for parameter in form.parameters.parameterDefinitions {
@@ -794,6 +798,8 @@ final class NativeAlternativePaymentDefaultInteractor:
         case .group(let group):
             return .group(try await resolve(group: group))
         case .unknown:
+            return nil
+        @unknown default:
             return nil
         }
         return nil
@@ -872,7 +878,7 @@ final class NativeAlternativePaymentDefaultInteractor:
 
     private func validatedValues(
         for parameters: [NativeAlternativePaymentInteractorState.Parameter]
-    ) throws -> [String: PONativeAlternativePaymentSubmitDataV2.Parameter] {
+    ) throws(POFailure) -> [String: PONativeAlternativePaymentSubmitDataV2.Parameter] {
         var validatedValues: [String: PONativeAlternativePaymentSubmitDataV2.Parameter] = [:]
         var invalidFields: [POFailure.InvalidField] = []
         parameters.forEach { parameter in
@@ -1001,6 +1007,9 @@ final class NativeAlternativePaymentDefaultInteractor:
         case .unknown:
             assertionFailure("Unable to validate unknown parameter.")
             return nil
+        @unknown default:
+            assertionFailure("Unable to validate unknown parameter.")
+            return nil
         }
         validation = .init(
             name: parameter.specification.key,
@@ -1031,7 +1040,7 @@ final class NativeAlternativePaymentDefaultInteractor:
             return false
         }
         Task { @MainActor in
-            do {
+            do throws(POFailure) {
                 let response = try await serviceAdapter.resolveUrl(
                     with: .init(redirect: .init(result: .init(url: event.url)))
                 )
@@ -1062,38 +1071,28 @@ final class NativeAlternativePaymentDefaultInteractor:
             redirect: response.redirect,
             availableActions: response.availableActions
         )
-        Task { @MainActor in
-            do {
-                switch state {
-                case .idle, .started, .awaitingRedirect:
-                    try await setState(with: adapterResponse)
-                case .awaitingCompletion(let currentState)
-                    where ![.pending, .authorizationPending].contains(adapterResponse.state):
+        switch state {
+        case .awaitingCompletion(var currentState)
+            where ![.pending, .authorizationPending].contains(adapterResponse.state):
 
-                    currentState.task?.cancel()
-                    try await setState(with: adapterResponse)
-                default:
-                    logger.info("Unable to apply resolve deep link to current state: \(state).")
-                    return
-                }
-            } catch {
-                setFailureState(error: error, paymentState: response.state)
+            currentState.task?.cancel()
+            currentState.task = Task {
+                await setState(with: adapterResponse)
             }
+            state = .awaitingCompletion(currentState)
+        default:
+            logger.info("Unable to apply resolve deep link to current state: \(state).")
         }
     }
 
-    private func didFailToResolveDeepLinkReturnUrl(error: Error) {
-        let failure: POFailure
-        if let error = error as? POFailure {
-            failure = error
-        } else {
-            logger.error("Unexpected error type: \(error)")
-            failure = .init(message: "Unable to resolve deep link URL.", code: .Mobile.generic, underlyingError: error)
-        }
+    private func didFailToResolveDeepLinkReturnUrl(error failure: POFailure) {
         // Redirect result is either unrelated to this payment or no longer needed, so payment continues as is.
+        // When payment has advanced to another step, polling picks it up because it stops once payment
+        // is no longer pending.
         let ignoredFailureCodes: [POFailureCode] = [
             .RequestValidation.redirectResultInvalid,
-            .RequestValidation.redirectResultUnexpected
+            .RequestValidation.redirectResultUnexpected,
+            .RequestValidation.redirectResultUnexpectedForStep
         ]
         guard !ignoredFailureCodes.contains(failure.failureCode) else {
             return

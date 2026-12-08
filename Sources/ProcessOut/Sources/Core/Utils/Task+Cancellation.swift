@@ -10,10 +10,13 @@ extension Task where Success == Never, Failure == Never {
     /// Throws cancellation failure if the current task has been cancelled.
     @_spi(PO)
     public static func poCheckCancellation() throws(POFailure) {
-        do {
-            try Task.checkCancellation()
-        } catch {
-            throw POFailure(message: "Task was cancelled.", code: .Mobile.cancelled, underlyingError: error)
+        guard Task.isCancelled else {
+            return
         }
+        throw POFailure(
+            message: "Task was cancelled.",
+            code: .Mobile.cancelled,
+            underlyingError: _Concurrency.CancellationError()
+        )
     }
 }
