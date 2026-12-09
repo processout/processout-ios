@@ -14,7 +14,7 @@ public struct POInvoiceAuthorizationRequest: Codable, Sendable { // sourcery: Au
     public private(set) var invoiceId: String
 
     /// Payment source to use for authorization.
-    public let source: String
+    public internal(set) var source: String
 
     /// If you want us to save the payment source by creating a customer token during the authorization.
     public let saveSource: Bool
@@ -35,7 +35,8 @@ public struct POInvoiceAuthorizationRequest: Codable, Sendable { // sourcery: Au
     public private(set) var preferredScheme: String?
 
     /// Can be used for a 3DS2 request to indicate which third party SDK is used for the call.
-    public let thirdPartySdkVersion: String?
+    @available(*, deprecated, message: "Implement PO3DS2Service.version instead.")
+    public private(set) var thirdPartySdkVersion: String?
 
     /// Can be used to to provide specific ids to indicate which of items provided in invoice details list
     /// are subject to capture.
@@ -44,17 +45,21 @@ public struct POInvoiceAuthorizationRequest: Codable, Sendable { // sourcery: Au
 
     /// Allows to specify if transaction blocking due to MasterCard Merchant Advice Code should be applied or not.
     /// Default is `false`.
-    public let overrideMacBlocking: Bool
+    @available(*, deprecated, message: "The API ignores this value. It applies only to server-side payments.")
+    public private(set) var overrideMacBlocking = false
 
     /// Allows to specify which scheme ID to use for subsequent CIT/MITs if applicable.
-    public let initialSchemeTransactionId: String?
+    @available(*, deprecated, message: "The API ignores this value. It applies only to server-side payments.")
+    public private(set) var initialSchemeTransactionId: String?
 
     /// You can set this property to arrange for the payment to be captured automatically after a time delay.
     /// - NOTE: Instead of using this property set invoice auto capture date instead.
-    public let autoCaptureAt: Date?
+    @available(*, deprecated, message: "The API ignores this value. Set auto_capture_at on the invoice.")
+    public private(set) var autoCaptureAt: Date?
 
     /// Amount of money to capture when partial captures are available. Note that this only applies if you are
     /// also using the `autoCaptureAt` option.
+    @available(*, deprecated, message: "The API ignores this value. Set the capture amount on your server.")
     @POImmutableStringCodableOptionalDecimal
     public var captureAmount: Decimal?
 
@@ -73,7 +78,8 @@ public struct POInvoiceAuthorizationRequest: Codable, Sendable { // sourcery: Au
     public private(set) var clientSecret: String?
 
     /// Operation metadata.
-    public let metadata: [String: String]?
+    @available(*, deprecated, message: "The API ignores this value. Set metadata on the invoice.")
+    public private(set) var metadata: [String: String]?
 
     /// An object used to evaluate navigation events in a web authentication session.
     @POExcludedEncodable
@@ -93,6 +99,37 @@ public struct POInvoiceAuthorizationRequest: Codable, Sendable { // sourcery: Au
     /// Customer's locale identifier override.
     public private(set) var localeIdentifier: String? // sourcery:coding: skip
 
+    /// Creates a request to authorize an invoice.
+    public init(
+        invoiceId: String,
+        source: String,
+        saveSource: Bool = false,
+        incremental: Bool = false,
+        preferredScheme: POCardScheme? = nil,
+        allowFallbackToSale: Bool = false,
+        clientSecret: String? = nil,
+        webAuthenticationCallback: POWebAuthenticationCallback? = nil,
+        prefersEphemeralWebAuthenticationSession: Bool = true,
+        localeIdentifier: String? = nil
+    ) {
+        self.invoiceId = invoiceId
+        self.source = source
+        self.saveSource = saveSource
+        self.incremental = incremental
+        self._preferredScheme = .init(wrappedValue: preferredScheme?.rawValue)
+        self._captureAmount = .init(wrappedValue: nil)
+        self.allowFallbackToSale = allowFallbackToSale
+        self.clientSecret = clientSecret
+        self.webAuthenticationCallback = webAuthenticationCallback
+        self.prefersEphemeralWebAuthenticationSession = prefersEphemeralWebAuthenticationSession
+        self.localeIdentifier = localeIdentifier
+    }
+}
+
+extension POInvoiceAuthorizationRequest {
+
+    @available(*, deprecated, message: "Remove the deprecated arguments. The API ignores them.")
+    @_disfavoredOverload
     public init(
         invoiceId: String,
         source: String,
@@ -128,9 +165,6 @@ public struct POInvoiceAuthorizationRequest: Codable, Sendable { // sourcery: Au
         self.prefersEphemeralWebAuthenticationSession = prefersEphemeralWebAuthenticationSession
         self.localeIdentifier = localeIdentifier
     }
-}
-
-extension POInvoiceAuthorizationRequest {
 
     @available(*, deprecated)
     @_disfavoredOverload

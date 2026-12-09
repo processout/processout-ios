@@ -61,10 +61,9 @@ final class DefaultCustomerTokensService: POCustomerTokensService {
     private func _assignCustomerToken(
         request: POAssignCustomerTokenRequest, threeDSService: PO3DS2Service
     ) async throws(POFailure) -> POCustomerToken {
-        let request = request.replacing(
-            thirdPartySdkVersion: request.thirdPartySdkVersion ?? threeDSService.version
+        let response = try await repository.assignCustomerToken(
+            request: .init(request: request, threeDSServiceVersion: threeDSService.version)
         )
-        let response = try await repository.assignCustomerToken(request: .init(request: request))
         if let customerAction = response.customerAction {
             let newRequest: POAssignCustomerTokenRequest
             do throws(POFailure) {
@@ -97,27 +96,20 @@ final class DefaultCustomerTokensService: POCustomerTokensService {
 
 private extension POAssignCustomerTokenRequest { // swiftlint:disable:this no_extension_access_modifier
 
-    func replacing(source newSource: String? = nil, thirdPartySdkVersion newSdkVersion: String? = nil) -> Self {
-        let updatedRequest = POAssignCustomerTokenRequest(
-            customerId: customerId,
-            tokenId: tokenId,
-            source: newSource ?? source,
-            preferredScheme: $preferredScheme.typed?.rawValue,
-            verify: verify,
-            invoiceId: invoiceId,
-            thirdPartySdkVersion: newSdkVersion ?? thirdPartySdkVersion,
-            metadata: metadata,
-            webAuthenticationCallback: webAuthenticationCallback,
-            prefersEphemeralWebAuthenticationSession: prefersEphemeralWebAuthenticationSession,
-            localeIdentifier: localeIdentifier
-        )
+    func replacing(source newSource: String) -> Self {
+        var updatedRequest = self
+        updatedRequest.source = newSource
         return updatedRequest
     }
 }
 
 private extension AssignCustomerTokenRequest { // swiftlint:disable:this no_extension_access_modifier
 
-    init(request: POAssignCustomerTokenRequest) {
+    // Bridges the deprecated properties, which the SDK still sends.
+    #if hasAttribute(diagnose)
+    @diagnose(DeprecatedDeclaration, as: ignored)
+    #endif
+    init(request: POAssignCustomerTokenRequest, threeDSServiceVersion: String?) {
         self.init(
             customerId: request.customerId,
             tokenId: request.tokenId,
@@ -125,7 +117,7 @@ private extension AssignCustomerTokenRequest { // swiftlint:disable:this no_exte
             preferredScheme: request.$preferredScheme.typed,
             verify: request.verify,
             invoiceId: request.invoiceId,
-            thirdPartySdkVersion: request.thirdPartySdkVersion,
+            thirdPartySdkVersion: request.thirdPartySdkVersion ?? threeDSServiceVersion,
             metadata: request.metadata,
             localeIdentifier: request.localeIdentifier
         )
