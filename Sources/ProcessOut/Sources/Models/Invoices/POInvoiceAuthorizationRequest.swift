@@ -57,9 +57,10 @@ public struct POInvoiceAuthorizationRequest: Codable, Sendable { // sourcery: Au
     @available(*, deprecated, message: "The API ignores this value. Set auto_capture_at on the invoice.")
     public private(set) var autoCaptureAt: Date?
 
-    /// Amount of money to capture when partial captures are available. Note that this only applies if you are
-    /// also using the `autoCaptureAt` option.
-    @available(*, deprecated, message: "The API ignores this value. Set the capture amount on your server.")
+    /// Amount of money to capture when partial captures are available.
+    /// - NOTE: The API never used this value for authorization-only requests. Capture the invoice on your server
+    /// instead.
+    @available(*, deprecated, message: "The API ignores this value. Capture the invoice on your server instead.")
     @POImmutableStringCodableOptionalDecimal
     public var captureAmount: Decimal?
 
