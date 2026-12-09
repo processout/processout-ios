@@ -129,7 +129,7 @@ public struct POInvoiceAuthorizationRequest: Codable, Sendable { // sourcery: Au
 
 extension POInvoiceAuthorizationRequest {
 
-    @available(*, deprecated, message: "Remove the deprecated arguments. The API ignores them.")
+    @available(*, deprecated, message: "Remove the deprecated arguments.")
     @_disfavoredOverload
     public init(
         invoiceId: String,
