@@ -64,8 +64,7 @@ struct CustomerTokensServiceTests {
             customerId: Constants.customerId,
             tokenId: try await createToken(verify: true).id,
             source: card.id,
-            verify: true,
-            enableThreeDS2: true
+            verify: true
         )
         let threeDSService = Mock3DS2Service()
         threeDSService.authenticationRequestParametersFromClosure = { _ in

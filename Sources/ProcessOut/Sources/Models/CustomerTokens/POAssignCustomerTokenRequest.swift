@@ -20,7 +20,7 @@ public struct POAssignCustomerTokenRequest: Codable, Sendable { // sourcery: Aut
 
     /// Payment source to associate with token. The source can be a card, an APM or a gateway request. For the source
     /// to be valid, you must not have used it for any previous payment or to create any other customer tokens.
-    public let source: String
+    public internal(set) var source: String
 
     /// Card scheme or co-scheme that should get priority if it is available.
     @available(*, deprecated, message: "Use $preferredScheme.typed instead.")
@@ -43,7 +43,8 @@ public struct POAssignCustomerTokenRequest: Codable, Sendable { // sourcery: Aut
     public let enableThreeDS2 = true // sourcery:coding: key="enable_three_d_s_2"
 
     /// Can be used for a 3DS2 request to indicate which third party SDK is used for the call.
-    public let thirdPartySdkVersion: String?
+    @available(*, deprecated, message: "Implement PO3DS2Service.version instead.")
+    public private(set) var thirdPartySdkVersion: String?
 
     /// Additional metadata.
     public let metadata: [String: String]?
@@ -68,6 +69,35 @@ public struct POAssignCustomerTokenRequest: Codable, Sendable { // sourcery: Aut
     public private(set) var localeIdentifier: String?
 
     /// Creates request instance.
+    public init(
+        customerId: String,
+        tokenId: String,
+        source: String,
+        preferredScheme: String? = nil,
+        verify: Bool = false,
+        invoiceId: String? = nil,
+        metadata: [String: String]? = nil,
+        webAuthenticationCallback: POWebAuthenticationCallback? = nil,
+        prefersEphemeralWebAuthenticationSession: Bool = true,
+        localeIdentifier: String? = nil
+    ) {
+        self.customerId = customerId
+        self.tokenId = tokenId
+        self.source = source
+        self._preferredScheme = .init(wrappedValue: preferredScheme)
+        self.verify = verify
+        self.invoiceId = invoiceId
+        self.metadata = metadata
+        self.webAuthenticationCallback = webAuthenticationCallback
+        self.prefersEphemeralWebAuthenticationSession = prefersEphemeralWebAuthenticationSession
+        self.localeIdentifier = localeIdentifier
+    }
+}
+
+extension POAssignCustomerTokenRequest {
+
+    @available(*, deprecated, message: "Remove the deprecated arguments.")
+    @_disfavoredOverload
     public init(
         customerId: String,
         tokenId: String,
