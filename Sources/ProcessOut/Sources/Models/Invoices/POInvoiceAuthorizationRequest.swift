@@ -49,8 +49,7 @@ public struct POInvoiceAuthorizationRequest: Codable, Sendable { // sourcery: Au
     public private(set) var overrideMacBlocking = false
 
     /// Allows to specify which scheme ID to use for subsequent CIT/MITs if applicable.
-    @available(*, deprecated, message: "The API ignores this value. It applies only to server-side payments.")
-    public private(set) var initialSchemeTransactionId: String?
+    public let initialSchemeTransactionId: String?
 
     /// You can set this property to arrange for the payment to be captured automatically after a time delay.
     /// - NOTE: Instead of using this property set invoice auto capture date instead.
@@ -79,8 +78,7 @@ public struct POInvoiceAuthorizationRequest: Codable, Sendable { // sourcery: Au
     public private(set) var clientSecret: String?
 
     /// Operation metadata.
-    @available(*, deprecated, message: "The API ignores this value. Set metadata on the invoice.")
-    public private(set) var metadata: [String: String]?
+    public let metadata: [String: String]?
 
     /// An object used to evaluate navigation events in a web authentication session.
     @POExcludedEncodable
@@ -107,8 +105,10 @@ public struct POInvoiceAuthorizationRequest: Codable, Sendable { // sourcery: Au
         saveSource: Bool = false,
         incremental: Bool = false,
         preferredScheme: POCardScheme? = nil,
+        initialSchemeTransactionId: String? = nil,
         allowFallbackToSale: Bool = false,
         clientSecret: String? = nil,
+        metadata: [String: String]? = nil,
         webAuthenticationCallback: POWebAuthenticationCallback? = nil,
         prefersEphemeralWebAuthenticationSession: Bool = true,
         localeIdentifier: String? = nil
@@ -118,9 +118,11 @@ public struct POInvoiceAuthorizationRequest: Codable, Sendable { // sourcery: Au
         self.saveSource = saveSource
         self.incremental = incremental
         self._preferredScheme = .init(wrappedValue: preferredScheme?.rawValue)
+        self.initialSchemeTransactionId = initialSchemeTransactionId
         self._captureAmount = .init(wrappedValue: nil)
         self.allowFallbackToSale = allowFallbackToSale
         self.clientSecret = clientSecret
+        self.metadata = metadata
         self.webAuthenticationCallback = webAuthenticationCallback
         self.prefersEphemeralWebAuthenticationSession = prefersEphemeralWebAuthenticationSession
         self.localeIdentifier = localeIdentifier
