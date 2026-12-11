@@ -487,8 +487,9 @@ final class NativeAlternativePaymentDefaultInteractor:
             throw POFailure(message: "Delegate is not set, unable to finalize payment.", code: .Mobile.internal)
         }
         didRequestFinalization = true
+        let paymentState = response.state
         let request = PONativeAlternativePaymentFinalizeRequestV2(
-            paymentState: response.state, availableActions: availableActions
+            paymentState: paymentState, availableActions: availableActions
         )
         let task = Task { @MainActor [configuration] in
             do throws(POFailure) {
@@ -501,10 +502,10 @@ final class NativeAlternativePaymentDefaultInteractor:
                 )
                 await setState(with: finalizedPaymentResponse)
             } catch {
-                setFailureState(error: error, paymentState: response.state)
+                setFailureState(error: error, paymentState: paymentState)
             }
         }
-        state = .finalizing(.init(paymentState: response.state, snapshot: snapshot, task: task))
+        state = .finalizing(.init(paymentState: paymentState, snapshot: snapshot, task: task))
         logger.info("Waiting for payment to be finalized.")
     }
 
@@ -1072,9 +1073,7 @@ final class NativeAlternativePaymentDefaultInteractor:
             availableActions: response.availableActions
         )
         switch state {
-        case .awaitingCompletion(var currentState)
-            where ![.pending, .authorizationPending].contains(adapterResponse.state):
-
+        case .awaitingCompletion(var currentState) where !adapterResponse.state.isPending:
             currentState.task?.cancel()
             currentState.task = Task {
                 await setState(with: adapterResponse)
@@ -1106,10 +1105,8 @@ final class NativeAlternativePaymentDefaultInteractor:
             currentState.task.cancel()
         case .awaitingCompletion(let currentState):
             currentState.task?.cancel()
-        case .finalizing:
-            return // Customer actions are already completed, so finalization outcome takes precedence.
-        case .failure, .completed:
-            return
+        case .finalizing, .failure, .completed:
+            return // When finalizing, customer actions are already completed, so finalization outcome takes precedence.
         default:
             break
         }

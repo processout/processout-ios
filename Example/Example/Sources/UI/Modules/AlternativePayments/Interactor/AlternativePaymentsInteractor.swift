@@ -152,14 +152,14 @@ final class AlternativePaymentsInteractor {
     }
 
     /// Advances alternative payment to an authorized state.
-    func authorize(invoiceId: String) async throws {
+    func authorize(invoiceId: String) async throws(POFailure) {
         let request = POInvoiceAuthorizationRequest(invoiceId: invoiceId, source: "")
         let threeDSService = POUnsupported3DS2Service()
         try await invoicesService.authorizeInvoice(request: request, threeDSService: threeDSService)
     }
 
     /// Advances alternative payment to a captured state.
-    func capture(invoiceId: String) async throws {
+    func capture(invoiceId: String) async throws(POFailure) {
         let request = POInvoiceCaptureRequest(invoiceId: invoiceId, source: "")
         try await invoicesService.captureInvoice(request: request)
     }

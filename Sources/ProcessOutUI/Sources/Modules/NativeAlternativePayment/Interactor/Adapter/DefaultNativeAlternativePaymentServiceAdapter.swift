@@ -59,8 +59,7 @@ final class DefaultNativeAlternativePaymentServiceAdapter: NativeAlternativePaym
         try await retry(
             operation: { () async throws(POFailure) in
                 let response = try await self.continuePayment(with: request)
-                let pendingStates: [PONativeAlternativePaymentStateV2] = [.pending, .authorizationPending]
-                return pendingStates.contains(response.state) ? nil : response // Any other state is handled by caller
+                return response.state.isPending ? nil : response // Any other state is handled by caller
             },
             shouldRetry: { failure in
                 let retriableCodes: [POFailureCode] = [

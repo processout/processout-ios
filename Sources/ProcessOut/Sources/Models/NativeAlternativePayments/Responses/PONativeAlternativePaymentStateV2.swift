@@ -50,3 +50,12 @@ extension PONativeAlternativePaymentStateV2 {
     /// Payment is successfully completed.
     public static let success = Self(rawValue: "SUCCESS")
 }
+
+extension PONativeAlternativePaymentStateV2 {
+
+    /// A Boolean value that indicates whether the payment waits for an external party to advance it.
+    @_spi(PO)
+    public var isPending: Bool {
+        self == .pending || self == .authorizationPending
+    }
+}

@@ -276,33 +276,25 @@ private final class NativeAlternativePaymentDelegate: PONativeAlternativePayment
     func nativeAlternativePayment(
         finalizeWith request: PONativeAlternativePaymentFinalizeRequestV2
     ) async throws(POFailure) {
-        do {
-            switch finalizationMode {
-            case .automatic:
-                throw POFailure(
-                    message: "Payment with automatic finalization mode is not expected to be finalized manually.",
-                    code: .Mobile.generic
-                )
-            case .authorization:
-                guard request.paymentState != .authorized else {
-                    return // Payment is already authorized
-                }
-                guard request.availableActions.contains(.authorize) else {
-                    throw POFailure(message: "Authorization is not available.", code: .Mobile.generic)
-                }
-                try await interactor.authorize(invoiceId: invoiceId)
-            case .capture:
-                guard request.availableActions.contains(.capture) else {
-                    throw POFailure(message: "Capture is not available.", code: .Mobile.generic)
-                }
-                try await interactor.capture(invoiceId: invoiceId)
-            }
-        } catch let failure as POFailure {
-            throw failure
-        } catch {
+        switch finalizationMode {
+        case .automatic:
             throw POFailure(
-                message: "Unable to finalize payment.", code: .Mobile.generic, underlyingError: error
+                message: "Payment with automatic finalization mode is not expected to be finalized manually.",
+                code: .Mobile.generic
             )
+        case .authorization:
+            guard request.paymentState != .authorized else {
+                return // Payment is already authorized
+            }
+            guard request.availableActions.contains(.authorize) else {
+                throw POFailure(message: "Authorization is not available.", code: .Mobile.generic)
+            }
+            try await interactor.authorize(invoiceId: invoiceId)
+        case .capture:
+            guard request.availableActions.contains(.capture) else {
+                throw POFailure(message: "Capture is not available.", code: .Mobile.generic)
+            }
+            try await interactor.capture(invoiceId: invoiceId)
         }
     }
 
