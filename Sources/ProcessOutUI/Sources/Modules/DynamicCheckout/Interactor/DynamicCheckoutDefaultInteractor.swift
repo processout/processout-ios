@@ -703,10 +703,10 @@ final class DynamicCheckoutDefaultInteractor:
             currentState.isReady = true
             currentState.isAwaitingNativeAlternativePaymentCapture = true
             self.state = .paymentProcessing(currentState)
-        case .finalizing:
-            // Capture flag is intentionally preserved so cancel button keeps its appearance.
+        case .finalizing(let finalizingState):
             currentState.isCancellable = false
             currentState.isReady = true
+            currentState.isAwaitingNativeAlternativePaymentCapture = finalizingState.snapshot.isAwaitingCompletion
             self.state = .paymentProcessing(currentState)
         case .completed:
             setSuccessState(authorizationOutcome: .success)

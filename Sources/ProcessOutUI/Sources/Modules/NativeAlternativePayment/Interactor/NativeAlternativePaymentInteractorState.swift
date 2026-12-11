@@ -207,6 +207,17 @@ extension NativeAlternativePaymentInteractorState.Started {
     }
 }
 
+extension NativeAlternativePaymentInteractorState.Finalizing.Snapshot {
+
+    /// A Boolean value that indicates whether the interactor was awaiting payment completion.
+    var isAwaitingCompletion: Bool {
+        if case .awaitingCompletion = self {
+            return true
+        }
+        return false
+    }
+}
+
 extension NativeAlternativePaymentInteractorState: InteractorState {
 
     var startedStateSnapshot: Started? {
