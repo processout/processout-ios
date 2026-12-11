@@ -56,7 +56,8 @@ final class NativeAlternativePaymentDefaultInteractor:
         let task = Task { @MainActor in
             do throws(POFailure) {
                 let request = NativeAlternativePaymentServiceAdapterRequest(
-                    flow: configuration.flow, localeIdentifier: configuration.localization.localeOverride?.identifier
+                    flow: configuration.flow,
+                    localeIdentifier: configuration.localization.localeOverride?.identifier
                 )
                 let payment = try await serviceAdapter.continuePayment(with: request)
                 await setState(with: payment)
@@ -169,6 +170,8 @@ final class NativeAlternativePaymentDefaultInteractor:
             currentState.task?.cancel()
         case .redirecting(let currentState):
             currentState.task.cancel()
+        case .finalizing(let currentState):
+            currentState.task.cancel()
         case .completed(let currentState):
             // Intent here is not to cancel invocation of completion but to fast-forward
             // it by cancelling any ongoing delay operation if any.
@@ -210,9 +213,15 @@ final class NativeAlternativePaymentDefaultInteractor:
                 } else {
                     try await setStartedState(response: response)
                 }
-            case .pending:
+            case .pending, .authorizationPending:
                 await setAwaitingCompletionState(response: response)
-            case .success:
+            case .customerActionsCompleted:
+                try setFinalizingPaymentState(with: response)
+            case .authorized where !didRequestFinalization && response.availableActions?.contains(.capture) == true:
+                // Payment could be authorized without an explicit request, so delegate is given an opportunity
+                // to capture it.
+                try setFinalizingPaymentState(with: response)
+            case .authorized, .success:
                 await setCompletedState(response: response)
             default:
                 logger.error("Unexpected alternative payment state: \(response.state).")
@@ -233,7 +242,7 @@ final class NativeAlternativePaymentDefaultInteractor:
         let parameters = await createParameters(for: response.elements ?? [])
         try Task.poCheckCancellation()
         switch state {
-        case .starting, .submitting, .redirecting, .awaitingCompletion:
+        case .starting, .submitting, .redirecting, .awaitingCompletion, .finalizing:
             break // Payment may require another step while it is awaited to complete
         default:
             logger.debug("Ignoring attempt to set started state in unsupported state: \(state).")
@@ -301,7 +310,7 @@ final class NativeAlternativePaymentDefaultInteractor:
             let paymentMethod = await resolve(paymentMethod: response.paymentMethod)
             try Task.poCheckCancellation()
             switch state {
-            case .starting, .submitting, .redirecting:
+            case .starting, .submitting, .redirecting, .finalizing:
                 break
             case .awaitingCompletion:
                 // Payment could become pending again after an automatic redirect that happened while awaiting
@@ -380,7 +389,7 @@ final class NativeAlternativePaymentDefaultInteractor:
             let elements = try await resolve(elements: response.elements ?? [])
             try Task.poCheckCancellation()
             switch state {
-            case .starting, .submitting, .redirecting, .awaitingCompletion:
+            case .starting, .submitting, .redirecting, .awaitingCompletion, .finalizing:
                 break // Payment may require another step while it is awaited to complete
             default:
                 logger.debug("Ignoring attempt to set awaiting redirect state in unsupported state: \(state).")
@@ -455,6 +464,68 @@ final class NativeAlternativePaymentDefaultInteractor:
         }
         return await UIApplication.shared.open(url, options: options)
     }
+
+    // MARK: - Payment Finalization
+
+    /// - NOTE: Delegate is asked to finalize payment at most once.
+    private func setFinalizingPaymentState(
+        with response: NativeAlternativePaymentServiceAdapterResponse
+    ) throws(POFailure) {
+        try Task.poCheckCancellation()
+        guard !didRequestFinalization else {
+            // Delegate is expected to advance payment, so asking it again would most likely result in an endless loop.
+            throw POFailure(message: "Payment was not advanced during finalization.", code: .Mobile.generic)
+        }
+        guard let snapshot = finalizingStateSnapshot() else {
+            logger.warn("Ignoring attempt to finalize payment in unsupported state: \(state).")
+            return
+        }
+        guard let availableActions = response.availableActions else {
+            throw POFailure(message: "No available actions to finalize payment.", code: .Mobile.internal)
+        }
+        guard let delegate else {
+            throw POFailure(message: "Delegate is not set, unable to finalize payment.", code: .Mobile.internal)
+        }
+        didRequestFinalization = true
+        let paymentState = response.state
+        let request = PONativeAlternativePaymentFinalizeRequestV2(
+            paymentState: paymentState, availableActions: availableActions
+        )
+        let task = Task { @MainActor [configuration] in
+            do throws(POFailure) {
+                try await delegate.nativeAlternativePayment(finalizeWith: request)
+                let finalizedPaymentResponse = try await serviceAdapter.continuePayment(
+                    with: .init(
+                        flow: configuration.flow,
+                        localeIdentifier: configuration.localization.localeOverride?.identifier
+                    )
+                )
+                await setState(with: finalizedPaymentResponse)
+            } catch {
+                setFailureState(error: error, paymentState: paymentState)
+            }
+        }
+        state = .finalizing(.init(paymentState: paymentState, snapshot: snapshot, task: task))
+        logger.info("Waiting for payment to be finalized.")
+    }
+
+    private func finalizingStateSnapshot() -> NativeAlternativePaymentInteractorState.Finalizing.Snapshot? {
+        switch state {
+        case .starting(let currentState):
+            return .starting(currentState)
+        case .submitting(let currentState):
+            return .submitting(currentState)
+        case .redirecting(let currentState):
+            return .redirecting(currentState)
+        case .awaitingCompletion(let currentState):
+            return .awaitingCompletion(currentState)
+        case .idle, .started, .awaitingRedirect, .finalizing, .completed, .failure:
+            return nil // Payment could only be finalized as a result of an ongoing operation
+        }
+    }
+
+    /// Boolean value indicating whether delegate was already asked to finalize payment.
+    private var didRequestFinalization = false
 
     // MARK: - Completed State
 
@@ -998,10 +1069,11 @@ final class NativeAlternativePaymentDefaultInteractor:
             paymentMethod: response.paymentMethod,
             invoice: response.invoice,
             elements: response.elements,
-            redirect: response.redirect
+            redirect: response.redirect,
+            availableActions: response.availableActions
         )
         switch state {
-        case .awaitingCompletion(var currentState) where adapterResponse.state != .pending:
+        case .awaitingCompletion(var currentState) where !adapterResponse.state.isPending:
             currentState.task?.cancel()
             currentState.task = Task {
                 await setState(with: adapterResponse)
@@ -1033,8 +1105,8 @@ final class NativeAlternativePaymentDefaultInteractor:
             currentState.task.cancel()
         case .awaitingCompletion(let currentState):
             currentState.task?.cancel()
-        case .failure, .completed:
-            return
+        case .finalizing, .failure, .completed:
+            return // When finalizing, customer actions are already completed, so finalization outcome takes precedence.
         default:
             break
         }
