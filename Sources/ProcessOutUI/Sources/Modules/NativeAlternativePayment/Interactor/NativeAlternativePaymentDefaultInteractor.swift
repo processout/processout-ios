@@ -477,7 +477,7 @@ final class NativeAlternativePaymentDefaultInteractor:
             throw POFailure(message: "Payment was not advanced during finalization.", code: .Mobile.generic)
         }
         guard let snapshot = finalizingStateSnapshot() else {
-            logger.debug("Ignoring attempt to finalize payment in unsupported state: \(state).")
+            logger.warn("Ignoring attempt to finalize payment in unsupported state: \(state).")
             return
         }
         guard let availableActions = response.availableActions else {
