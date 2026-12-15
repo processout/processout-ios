@@ -114,10 +114,9 @@ final class DefaultInvoicesService: POInvoicesService {
     private func _authorizeInvoice(
         request: POInvoiceAuthorizationRequest, threeDSService: PO3DS2Service
     ) async throws(POFailure) -> POInvoiceAuthorizationResponse {
-        let request = request.replacing(
-            thirdPartySdkVersion: request.thirdPartySdkVersion ?? threeDSService.version
+        let response = try await repository.authorizeInvoice(
+            request: .init(request: request, threeDSServiceVersion: threeDSService.version)
         )
-        let response = try await repository.authorizeInvoice(request: .init(request: request))
         guard let customerAction = response.customerAction else {
             return .init(customerTokenId: response.customerTokenId, outcome: response.outcome)
         }
@@ -142,39 +141,27 @@ final class DefaultInvoicesService: POInvoicesService {
 
 private extension POInvoiceAuthorizationRequest { // swiftlint:disable:this no_extension_access_modifier
 
-    func replacing(source newSource: String? = nil, thirdPartySdkVersion newSdkVersion: String? = nil) -> Self {
-        let updatedRequest = POInvoiceAuthorizationRequest(
-            invoiceId: invoiceId,
-            source: newSource ?? source,
-            saveSource: saveSource,
-            incremental: incremental,
-            preferredScheme: $preferredScheme.typed,
-            thirdPartySdkVersion: newSdkVersion ?? thirdPartySdkVersion,
-            overrideMacBlocking: overrideMacBlocking,
-            initialSchemeTransactionId: initialSchemeTransactionId,
-            autoCaptureAt: autoCaptureAt,
-            captureAmount: captureAmount,
-            allowFallbackToSale: allowFallbackToSale,
-            clientSecret: clientSecret,
-            metadata: metadata,
-            webAuthenticationCallback: webAuthenticationCallback,
-            prefersEphemeralWebAuthenticationSession: prefersEphemeralWebAuthenticationSession,
-            localeIdentifier: localeIdentifier
-        )
+    func replacing(source newSource: String) -> Self {
+        var updatedRequest = self
+        updatedRequest.source = newSource
         return updatedRequest
     }
 }
 
 private extension InvoiceAuthorizationRequest { // swiftlint:disable:this no_extension_access_modifier
 
-    init(request: POInvoiceAuthorizationRequest) {
+    // Bridges the deprecated properties, which the SDK still sends.
+    #if hasAttribute(diagnose)
+    @diagnose(DeprecatedDeclaration, as: ignored)
+    #endif
+    init(request: POInvoiceAuthorizationRequest, threeDSServiceVersion: String?) {
         self.init(
             invoiceId: request.invoiceId,
             source: request.source,
             saveSource: request.saveSource,
             incremental: request.incremental,
             preferredScheme: request.$preferredScheme.typed,
-            thirdPartySdkVersion: request.thirdPartySdkVersion,
+            thirdPartySdkVersion: request.thirdPartySdkVersion ?? threeDSServiceVersion,
             overrideMacBlocking: request.overrideMacBlocking,
             initialSchemeTransactionId: request.initialSchemeTransactionId,
             autoCaptureAt: request.autoCaptureAt,
