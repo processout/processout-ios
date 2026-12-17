@@ -5,8 +5,6 @@
 //  Created by Andrii Vysotskyi on 14.10.2024.
 //
 
-// swiftlint:disable force_unwrapping
-
 import Foundation
 import UIKit
 
@@ -343,57 +341,3 @@ extension ProcessOut {
         alternativePayments
     }
 }
-
-// MARK: - Singleton
-
-extension ProcessOut {
-
-    /// Returns boolean value indicating whether SDK is configured and operational.
-    public static var isConfigured: Bool {
-        _shared.wrappedValue != nil
-    }
-
-    /// Shared instance.
-    public static var shared: ProcessOut {
-        precondition(isConfigured, "ProcessOut must be configured before the shared instance is accessed.")
-        return _shared.wrappedValue!
-    }
-
-    /// Configures ``ProcessOut/shared`` instance.
-    /// - Parameters:
-    ///   - configuration: configuration.
-    ///   - force: When set to `false` (the default) only the first invocation takes effect, all
-    /// subsequent calls to this method are ignored. Pass `true` to allow existing shared instance
-    /// reconfiguration (if any).
-    @MainActor
-    @preconcurrency
-    public static func configure(configuration: ProcessOutConfiguration, force: Bool = false) {
-        if isConfigured {
-            if force {
-                shared.replace(configuration: configuration)
-                shared.logger.debug("Did change ProcessOut configuration")
-            } else {
-                shared.logger.debug("ProcessOut can be configured only once, ignored")
-            }
-        } else {
-            Self.prewarm()
-            _shared.withLock { instance in
-                instance = ProcessOut(configuration: configuration)
-            }
-            shared.logger.debug("Did complete ProcessOut configuration")
-        }
-    }
-
-    // MARK: - Private Properties
-
-    private static let _shared = POUnfairlyLocked<ProcessOut?>(wrappedValue: nil)
-
-    // MARK: - Private Methods
-
-    private static func prewarm() {
-        FontFamily.registerAllCustomFonts()
-        PODefaultPhoneNumberMetadataProvider.shared.prewarm()
-    }
-}
-
-// swiftlint:enable force_unwrapping
