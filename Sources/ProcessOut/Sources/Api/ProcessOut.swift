@@ -19,7 +19,7 @@ public final class ProcessOut: @unchecked Sendable {
     @MainActor
     public init(configuration: ProcessOutConfiguration) {
         unsafeConfiguration = configuration
-        sessionId = UUID().uuidString
+        initialSessionId = UUID().uuidString
         deviceMetadataProvider = DefaultDeviceMetadataProvider(
             screen: .main, device: .current, bundle: .main, keychain: Keychain(service: Constants.bundleIdentifier)
         )
@@ -145,7 +145,7 @@ public final class ProcessOut: @unchecked Sendable {
     // MARK: - Private Properties
 
     private let lock = POUnfairlyLocked<Void>()
-    private let sessionId: String
+    private let initialSessionId: String
     private let deviceMetadataProvider: DeviceMetadataProvider
     private var unsafeConfiguration: ProcessOutConfiguration
 
@@ -179,7 +179,7 @@ public final class ProcessOut: @unchecked Sendable {
     private lazy var telemetryHttpConnector: any HttpConnector<POFailure> = {
         Self.createConnector(
             configuration: unsafeConfiguration,
-            sessionId: sessionId,
+            sessionId: initialSessionId,
             deviceMetadataProvider: deviceMetadataProvider,
             logger: telemetryConnectorLogger
         )
@@ -190,7 +190,7 @@ public final class ProcessOut: @unchecked Sendable {
     private lazy var httpConnector: any HttpConnector<POFailure> = {
         Self.createConnector(
             configuration: unsafeConfiguration,
-            sessionId: sessionId,
+            sessionId: initialSessionId,
             deviceMetadataProvider: deviceMetadataProvider,
             logger: connectorLogger
         )
