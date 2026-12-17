@@ -39,7 +39,6 @@ public final class ProcessOut: @unchecked Sendable {
         DefaultInvoicesService(
             repository: HttpInvoicesRepository(connector: httpConnector),
             customerActionsService: customerActions,
-            eventEmitter: eventEmitter,
             logger: serviceLogger
         )
     }()

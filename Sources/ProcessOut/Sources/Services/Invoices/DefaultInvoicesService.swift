@@ -12,12 +12,10 @@ final class DefaultInvoicesService: POInvoicesService {
     init(
         repository: InvoicesRepository,
         customerActionsService: CustomerActionsService,
-        eventEmitter: POEventEmitter,
         logger: POLogger,
     ) {
         self.repository = repository
         self.customerActionsService = customerActionsService
-        self.eventEmitter = eventEmitter
         self.logger = logger
     }
 
@@ -106,7 +104,6 @@ final class DefaultInvoicesService: POInvoicesService {
 
     private let repository: InvoicesRepository
     private let customerActionsService: CustomerActionsService
-    private let eventEmitter: POEventEmitter
     private let logger: POLogger
 
     // MARK: - Private Methods
