@@ -5,7 +5,7 @@
 //  Created by Andrii Vysotskyi on 14.10.2024.
 //
 
-// swiftlint:disable force_unwrapping type_body_length file_length
+// swiftlint:disable force_unwrapping
 
 import Foundation
 import UIKit
@@ -16,16 +16,35 @@ public typealias ProcessOutApi = ProcessOut
 /// Provides access to shared api instance and a way to configure it.
 public final class ProcessOut: @unchecked Sendable {
 
+    @MainActor
+    public init(configuration: ProcessOutConfiguration) {
+        unsafeConfiguration = configuration
+        sessionId = UUID().uuidString
+        deviceMetadataProvider = DefaultDeviceMetadataProvider(
+            screen: .main, device: .current, bundle: .main, keychain: Keychain(service: Constants.bundleIdentifier)
+        )
+        instantiateLazyProperties()
+    }
+
     /// Current configuration.
     public var configuration: ProcessOutConfiguration {
-        _configuration.wrappedValue
+        lock.withLock { unsafeConfiguration }
     }
 
     /// Returns gateway configurations repository.
-    public let gatewayConfigurations: POGatewayConfigurationsRepository
+    public private(set) lazy var gatewayConfigurations: POGatewayConfigurationsRepository = {
+        HttpGatewayConfigurationsRepository(connector: httpConnector)
+    }()
 
     /// Invoices service.
-    public let invoices: POInvoicesService
+    public private(set) lazy var invoices: POInvoicesService = {
+        DefaultInvoicesService(
+            repository: HttpInvoicesRepository(connector: httpConnector),
+            customerActionsService: customerActions,
+            eventEmitter: eventEmitter,
+            logger: serviceLogger
+        )
+    }()
 
     /// Alternative payments service.
     public var alternativePayments: POAlternativePaymentsService {
@@ -33,10 +52,28 @@ public final class ProcessOut: @unchecked Sendable {
     }
 
     /// Cards service.
-    public let cards: POCardsService
+    public private(set) lazy var cards: POCardsService = {
+        let contactMapper = DefaultPassKitContactMapper(logger: serviceLogger)
+        let requestMapper = DefaultApplePayCardTokenizationRequestMapper(
+            contactMapper: contactMapper, decoder: JSONDecoder(), logger: serviceLogger
+        )
+        return DefaultCardsService(
+            repository: HttpCardsRepository(connector: httpConnector),
+            applePayAuthorizationSession: DefaultApplePayAuthorizationSession(),
+            applePayCardTokenizationRequestMapper: requestMapper,
+            applePayErrorMapper: PODefaultPassKitPaymentErrorMapper(logger: serviceLogger)
+        )
+    }()
 
     /// Returns customer tokens service.
-    public let customerTokens: POCustomerTokensService
+    public private(set) lazy var customerTokens: POCustomerTokensService = {
+        DefaultCustomerTokensService(
+            repository: HttpCustomerTokensRepository(connector: httpConnector),
+            customerActionsService: customerActions,
+            eventEmitter: eventEmitter,
+            logger: serviceLogger
+        )
+    }()
 
     /// Call this method in your app or scene delegate whenever your implementation receives incoming URL. Only deep
     /// links are supported.
@@ -52,31 +89,47 @@ public final class ProcessOut: @unchecked Sendable {
 
     /// Customer service.
     @_spi(PO)
-    public let customers: POCustomersService
+    public private(set) lazy var customers: POCustomersService = {
+        DefaultCustomersService(repository: HttpCustomersRepository(connector: httpConnector))
+    }()
 
     /// Images repository.
     @_spi(PO)
-    public let images: POImagesRepository = UrlSessionImagesRepository(session: .shared)
+    public private(set) lazy var images: POImagesRepository = {
+        UrlSessionImagesRepository(session: .shared)
+    }()
 
     /// Logger with application category.
     @_spi(PO)
-    public let logger: POLogger
+    public private(set) lazy var logger: POLogger = {
+        Self.createLogger(
+            for: Constants.applicationLoggerCategory,
+            configuration: unsafeConfiguration,
+            additionalDestinations: telemetryService
+        )
+    }()
 
     /// Event emitter to use for events exchange.
     @_spi(PO)
-    public let eventEmitter: POEventEmitter
+    public private(set) lazy var eventEmitter: POEventEmitter = {
+        LocalEventEmitter(logger: serviceLogger)
+    }()
 
     /// Web authentication session.
     @_spi(PO)
-    public let webAuthenticationSession: POWebAuthenticationSession
+    public private(set) lazy var webAuthenticationSession: POWebAuthenticationSession = {
+        ThrottledWebAuthenticationSessionDecorator(
+            session: DefaultWebAuthenticationSession(eventEmitter: eventEmitter)
+        )
+    }()
 
     @_spi(PO)
     public func replace(configuration newConfiguration: ProcessOutConfiguration) {
-        _configuration.withLock { configuration in
+        lock.withLock {
             replaceLoggersConfiguration(with: newConfiguration)
             replaceConnectorsConfiguration(with: newConfiguration, sessionId: UUID().uuidString)
             replaceServicesConfiguration(with: newConfiguration)
-            configuration = newConfiguration
+            unsafeConfiguration = newConfiguration
         }
     }
 
@@ -91,175 +144,113 @@ public final class ProcessOut: @unchecked Sendable {
 
     // MARK: - Private Properties
 
-    private let _alternativePayments: DefaultAlternativePaymentsService
-    private let telemetryService: TelemetryService
-    private let httpConnector: any HttpConnector<POFailure>
-    private let telemetryHttpConnector: any HttpConnector<POFailure>
-    private let serviceLogger: POLogger
-    private let connectorLogger: POLogger
-    private let telemetryConnectorLogger: POLogger
-    private let _configuration: POUnfairlyLocked<ProcessOutConfiguration>
+    private let lock = POUnfairlyLocked<Void>()
+    private let sessionId: String
+    private let deviceMetadataProvider: DeviceMetadataProvider
+    private var unsafeConfiguration: ProcessOutConfiguration
 
-    // MARK: - Private Methods
+    // MARK: - Private Services
 
-    @MainActor
-    public init(configuration: ProcessOutConfiguration) { // swiftlint:disable:this function_body_length
-        self._configuration = .init(wrappedValue: configuration)
-        let deviceMetadataProvider = Self.createDeviceMetadataProvider()
-        // Telemetry connector logs are not submitted to backend to avoid recursion.
-        telemetryConnectorLogger = Self.createLogger(
-            for: Constants.connectorLoggerCategory, configuration: configuration
+    private lazy var _alternativePayments: DefaultAlternativePaymentsService = {
+        DefaultAlternativePaymentsService(
+            configuration: Self.alternativePaymentsConfiguration(with: unsafeConfiguration),
+            webSession: webAuthenticationSession,
+            logger: serviceLogger
         )
-        let sessionId = UUID().uuidString
-        telemetryHttpConnector = Self.createConnector(
-            configuration: configuration,
+    }()
+
+    private lazy var customerActions: CustomerActionsService = {
+        let service = DefaultCustomerActionsService(
+            decoder: JSONDecoder(), encoder: JSONEncoder(), webSession: webAuthenticationSession, logger: serviceLogger
+        )
+        return SerialCustomerActionsServiceDecorator(service: service)
+    }()
+
+    // MARK: - Telemetry
+
+    private lazy var telemetryService: TelemetryService = {
+        DefaultTelemetryService(
+            configuration: Self.telemetryConfiguration(with: unsafeConfiguration),
+            repository: DefaultTelemetryRepository(connector: telemetryHttpConnector),
+            deviceMetadataProvider: deviceMetadataProvider
+        )
+    }()
+
+    private lazy var telemetryHttpConnector: any HttpConnector<POFailure> = {
+        Self.createConnector(
+            configuration: unsafeConfiguration,
             sessionId: sessionId,
             deviceMetadataProvider: deviceMetadataProvider,
             logger: telemetryConnectorLogger
         )
-        telemetryService = Self.createTelemetryService(
-            configuration: configuration,
-            deviceMetadataProvider: deviceMetadataProvider,
-            connector: telemetryHttpConnector
-        )
-        serviceLogger = Self.createLogger(
-            for: Constants.serviceLoggerCategory,
-            configuration: configuration,
-            additionalDestinations: telemetryService
-        )
-        connectorLogger = Self.createLogger(
-            for: Constants.connectorLoggerCategory,
-            configuration: configuration,
-            additionalDestinations: telemetryService
-        )
-        httpConnector = Self.createConnector(
-            configuration: configuration,
+    }()
+
+    // MARK: - Connectors
+
+    private lazy var httpConnector: any HttpConnector<POFailure> = {
+        Self.createConnector(
+            configuration: unsafeConfiguration,
             sessionId: sessionId,
             deviceMetadataProvider: deviceMetadataProvider,
             logger: connectorLogger
         )
-        eventEmitter = LocalEventEmitter(logger: serviceLogger)
-        webAuthenticationSession = ThrottledWebAuthenticationSessionDecorator(
-            session: DefaultWebAuthenticationSession(eventEmitter: eventEmitter)
-        )
-        let customerActionsService = Self.createCustomerActionsService(
-            webAuthenticationSession: webAuthenticationSession, logger: serviceLogger
-        )
-        gatewayConfigurations = HttpGatewayConfigurationsRepository(connector: httpConnector)
-        invoices = Self.createInvoicesService(
-            httpConnector: httpConnector,
-            customerActionsService: customerActionsService,
-            eventEmitter: eventEmitter,
-            logger: serviceLogger
-        )
-        _alternativePayments = Self.createAlternativePaymentsService(
-            configuration: configuration, webAuthenticationSession: webAuthenticationSession, logger: serviceLogger
-        )
-        cards = Self.createCardsService(
-            httpConnector: httpConnector, logger: serviceLogger
-        )
-        customerTokens = Self.createCustomerTokensService(
-            httpConnector: httpConnector,
-            customerActionsService: customerActionsService,
-            eventEmitter: eventEmitter,
-            logger: serviceLogger
-        )
-        customers = DefaultCustomersService(
-            repository: HttpCustomersRepository(connector: httpConnector)
-        )
-        logger = Self.createLogger(
-            for: Constants.applicationLoggerCategory,
-            configuration: configuration,
+    }()
+
+    // MARK: - Loggers
+
+    /// The connector logger of the telemetry connector. It does not send logs to telemetry, to avoid recursion.
+    private lazy var telemetryConnectorLogger: POLogger = {
+        Self.createLogger(for: Constants.connectorLoggerCategory, configuration: unsafeConfiguration)
+    }()
+
+    private lazy var serviceLogger: POLogger = {
+        Self.createLogger(
+            for: Constants.serviceLoggerCategory,
+            configuration: unsafeConfiguration,
             additionalDestinations: telemetryService
         )
-    }
+    }()
 
-    // MARK: - Services
-
-    private static func createInvoicesService(
-        httpConnector: any HttpConnector<POFailure>,
-        customerActionsService: CustomerActionsService,
-        eventEmitter: POEventEmitter,
-        logger: POLogger
-    ) -> POInvoicesService {
-        let repository = HttpInvoicesRepository(connector: httpConnector)
-        return DefaultInvoicesService(
-            repository: repository,
-            customerActionsService: customerActionsService,
-            eventEmitter: eventEmitter,
-            logger: logger
+    private lazy var connectorLogger: POLogger = {
+        Self.createLogger(
+            for: Constants.connectorLoggerCategory,
+            configuration: unsafeConfiguration,
+            additionalDestinations: telemetryService
         )
+    }()
+
+    // MARK: - Private Methods
+
+    /// Instantiates every lazy property.
+    ///
+    /// Lazy properties are not thread safe. The instance is `Sendable`, so every lazy property must have a value
+    /// before the initializer returns. If you add a lazy property, access it in this method.
+    private func instantiateLazyProperties() {
+        _ = telemetryConnectorLogger
+        _ = telemetryHttpConnector
+        _ = telemetryService
+        _ = serviceLogger
+        _ = connectorLogger
+        _ = httpConnector
+        _ = eventEmitter
+        _ = webAuthenticationSession
+        _ = customerActions
+        _ = gatewayConfigurations
+        _ = invoices
+        _ = _alternativePayments
+        _ = cards
+        _ = customerTokens
+        _ = customers
+        _ = images
+        _ = logger
     }
 
-    private static func createAlternativePaymentsService(
-        configuration: ProcessOutConfiguration,
-        webAuthenticationSession webSession: POWebAuthenticationSession,
-        logger: POLogger
-    ) -> DefaultAlternativePaymentsService {
-        let serviceConfiguration = Self.alternativePaymentsConfiguration(with: configuration)
-        return DefaultAlternativePaymentsService(
-            configuration: serviceConfiguration, webSession: webSession, logger: logger
-        )
-    }
+    // MARK: - Configurations
 
     private static func alternativePaymentsConfiguration(
         with configuration: ProcessOutConfiguration
     ) -> AlternativePaymentsServiceConfiguration {
         .init(projectId: configuration.projectId, baseUrl: configuration.environment.checkoutBaseUrl)
-    }
-
-    private static func createCardsService(
-        httpConnector: any HttpConnector<POFailure>, logger: POLogger
-    ) -> POCardsService {
-        let contactMapper = DefaultPassKitContactMapper(logger: logger)
-        let requestMapper = DefaultApplePayCardTokenizationRequestMapper(
-            contactMapper: contactMapper, decoder: JSONDecoder(), logger: logger
-        )
-        let service = DefaultCardsService(
-            repository: HttpCardsRepository(connector: httpConnector),
-            applePayAuthorizationSession: DefaultApplePayAuthorizationSession(),
-            applePayCardTokenizationRequestMapper: requestMapper,
-            applePayErrorMapper: PODefaultPassKitPaymentErrorMapper(logger: logger)
-        )
-        return service
-    }
-
-    private static func createCustomerTokensService(
-        httpConnector: any HttpConnector<POFailure>,
-        customerActionsService: CustomerActionsService,
-        eventEmitter: POEventEmitter,
-        logger: POLogger
-    ) -> POCustomerTokensService {
-        let repository = HttpCustomerTokensRepository(connector: httpConnector)
-        return DefaultCustomerTokensService(
-            repository: repository,
-            customerActionsService: customerActionsService,
-            eventEmitter: eventEmitter,
-            logger: logger
-        )
-    }
-
-    private static func createCustomerActionsService(
-        webAuthenticationSession webSession: POWebAuthenticationSession,
-        logger: POLogger
-    ) -> CustomerActionsService {
-        let decoder = JSONDecoder(), encoder = JSONEncoder()
-        let service = DefaultCustomerActionsService(
-            decoder: decoder, encoder: encoder, webSession: webSession, logger: logger
-        )
-        return SerialCustomerActionsServiceDecorator(service: service)
-    }
-
-    private static func createTelemetryService(
-        configuration: ProcessOutConfiguration,
-        deviceMetadataProvider: DeviceMetadataProvider,
-        connector: any HttpConnector<POFailure>
-    ) -> DefaultTelemetryService {
-        let serviceConfiguration = telemetryConfiguration(with: configuration)
-        let repository = DefaultTelemetryRepository(connector: connector)
-        return DefaultTelemetryService(
-            configuration: serviceConfiguration, repository: repository, deviceMetadataProvider: deviceMetadataProvider
-        )
     }
 
     private static func telemetryConfiguration(
@@ -272,13 +263,7 @@ public final class ProcessOut: @unchecked Sendable {
         )
     }
 
-    @MainActor
-    private static func createDeviceMetadataProvider() -> DeviceMetadataProvider {
-        let keychain = Keychain(service: Constants.bundleIdentifier)
-        return DefaultDeviceMetadataProvider(screen: .main, device: .current, bundle: .main, keychain: keychain)
-    }
-
-    // MARK: - Connectors
+    // MARK: - Connector Utils
 
     private static func createConnector(
         configuration: ProcessOutConfiguration,
@@ -307,7 +292,7 @@ public final class ProcessOut: @unchecked Sendable {
         )
     }
 
-    // MARK: - Loggers
+    // MARK: - Logger Utils
 
     private static func createLogger(
         for category: String, configuration: ProcessOutConfiguration, additionalDestinations: LoggerDestination?...
@@ -411,4 +396,4 @@ extension ProcessOut {
     }
 }
 
-// swiftlint:enable force_unwrapping type_body_length file_length
+// swiftlint:enable force_unwrapping
