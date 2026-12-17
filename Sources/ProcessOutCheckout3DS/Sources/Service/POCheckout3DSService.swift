@@ -5,6 +5,7 @@
 //  Created by Andrii Vysotskyi on 28.02.2023.
 //
 
+import Foundation
 @_spi(PO) import ProcessOut
 import Checkout3DS
 
@@ -20,7 +21,7 @@ public final class POCheckout3DSService: PO3DS2Service {
     public nonisolated init(delegate: POCheckout3DSServiceDelegate? = nil, environment: Environment = .production) {
         self.errorMapper = DefaultAuthenticationErrorMapper()
         self.configurationMapper = DefaultConfigurationMapper()
-        self.eventEmitter = ProcessOut.shared.eventEmitter
+        self.deepLinksService = ProcessOut.shared.deepLinks
         self.logger = ProcessOut.shared.logger
         self.delegate = delegate
         self.environment = environment
@@ -100,7 +101,7 @@ public final class POCheckout3DSService: PO3DS2Service {
             break
         case .ready(let context):
             tearDown(service: context.service, transaction: context.transaction)
-            deepLinkObservation = nil
+            deepLinksService.remove(delegate: self)
             state = .idle
         case .authenticating, .challenging:
             logger.warn("Ignoring clean() while another operation is in progress.")
@@ -132,14 +133,13 @@ public final class POCheckout3DSService: PO3DS2Service {
 
     private let errorMapper: AuthenticationErrorMapper
     private let configurationMapper: ConfigurationMapper
-    private let eventEmitter: POEventEmitter
+    private let deepLinksService: PODeepLinksService
     private let logger: POLogger
 
     private let environment: Checkout3DS.Environment
     private let delegate: POCheckout3DSServiceDelegate?
 
     private var state: State = .idle
-    private var deepLinkObservation: AnyObject?
 
     // MARK: - Authentication
 
@@ -179,7 +179,7 @@ public final class POCheckout3DSService: PO3DS2Service {
     private func performChallenge(
         with parameters: PO3DS2ChallengeParameters, in context: TransactionContext
     ) async throws -> PO3DS2ChallengeResult {
-        observeDeepLinks()
+        deepLinksService.add(delegate: self)
         let authenticationResult = try await context.transaction.doChallenge(
             challengeParameters: challengeParameters(with: parameters)
         )
@@ -233,10 +233,11 @@ public final class POCheckout3DSService: PO3DS2Service {
         }
         return POFailure(code: .Mobile.generic, underlyingError: error)
     }
+}
 
-    private func observeDeepLinks() {
-        deepLinkObservation = eventEmitter.on(PODeepLinkReceivedEvent.self) { event in
-            Checkout3DSService.handleAppURL(url: event.url)
-        }
+extension POCheckout3DSService: PODeepLinkDelegate {
+
+    package func deepLinksService(_ service: any PODeepLinksService, open url: URL) -> Bool {
+        Checkout3DSService.handleAppURL(url: url)
     }
 }
