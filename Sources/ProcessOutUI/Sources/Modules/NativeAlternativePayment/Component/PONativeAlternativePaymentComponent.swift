@@ -37,7 +37,7 @@ public final class PONativeAlternativePaymentComponent {
             webAuthenticationSession: ProcessOut.shared.webAuthenticationSession,
             imagesRepository: ProcessOut.shared.images,
             barcodeImageProvider: DefaultBarcodeImageProvider(logger: logger),
-            eventEmitter: ProcessOut.shared.eventEmitter,
+            deepLinksService: ProcessOut.shared.deepLinks,
             logger: logger,
             completion: completion
         )

@@ -21,7 +21,7 @@ final class NativeAlternativePaymentDefaultInteractor:
         webAuthenticationSession: WebAuthenticationSessionShim,
         imagesRepository: POImagesRepository,
         barcodeImageProvider: BarcodeImageProvider,
-        eventEmitter: POEventEmitter,
+        deepLinksService: PODeepLinksService,
         logger: POLogger,
         completion: @escaping (Result<Void, POFailure>) -> Void
     ) {
@@ -30,7 +30,7 @@ final class NativeAlternativePaymentDefaultInteractor:
         self.webAuthenticationSession = webAuthenticationSession
         self.imagesRepository = imagesRepository
         self.barcodeImageProvider = barcodeImageProvider
-        self.eventEmitter = eventEmitter
+        self.deepLinksService = deepLinksService
         self.logger = logger
         self.completion = completion
         super.init(state: .idle)
@@ -65,7 +65,7 @@ final class NativeAlternativePaymentDefaultInteractor:
             }
         }
         state = .starting(.init(task: task))
-        observeEvents()
+        deepLinksService.add(delegate: self)
         _ = await task.result
     }
 
@@ -192,7 +192,7 @@ final class NativeAlternativePaymentDefaultInteractor:
     private let webAuthenticationSession: WebAuthenticationSessionShim
     private let imagesRepository: POImagesRepository
     private let barcodeImageProvider: BarcodeImageProvider
-    private let eventEmitter: POEventEmitter
+    private let deepLinksService: PODeepLinksService
     private let logger: POLogger
     private let completion: (Result<Void, POFailure>) -> Void
 
@@ -950,37 +950,7 @@ final class NativeAlternativePaymentDefaultInteractor:
         return nil
     }
 
-    // MARK: - External Events
-
-    private func observeEvents() {
-        let deepLinkEventsListener = eventEmitter.on(PODeepLinkReceivedEvent.self) { [weak self] event in
-            self?.didReceive(deepLinkEvent: event) ?? false
-        }
-        eventListeners.append(deepLinkEventsListener)
-    }
-
-    private nonisolated func didReceive(deepLinkEvent event: PODeepLinkReceivedEvent) -> Bool {
-        let stateSnapshot = MainActor.assumeIsolated {
-            state
-        }
-        switch stateSnapshot {
-        case .awaitingCompletion:
-            break
-        default:
-            return false
-        }
-        Task { @MainActor in
-            do throws(POFailure) {
-                let response = try await serviceAdapter.resolveUrl(
-                    with: .init(redirect: .init(result: .init(url: event.url)))
-                )
-                didResolveDeepLinkReturnUrl(response: response)
-            } catch {
-                didFailToResolveDeepLinkReturnUrl(error: error)
-            }
-        }
-        return true
-    }
+    // MARK: - Deep Links
 
     private func didResolveDeepLinkReturnUrl(response: PONativeAlternativePaymentUrlResolutionResponseV2) {
         switch configuration.flow {
@@ -1040,8 +1010,26 @@ final class NativeAlternativePaymentDefaultInteractor:
         }
         setFailureState(error: failure, paymentState: nil)
     }
+}
 
-    private var eventListeners: [AnyObject] = []
+extension NativeAlternativePaymentDefaultInteractor: PODeepLinkDelegate {
+
+    func deepLinksService(_ service: PODeepLinksService, open url: URL) -> Bool {
+        guard case .awaitingCompletion = state else {
+            return false
+        }
+        Task { @MainActor in
+            do throws(POFailure) {
+                let response = try await serviceAdapter.resolveUrl(
+                    with: .init(redirect: .init(result: .init(url: url)))
+                )
+                didResolveDeepLinkReturnUrl(response: response)
+            } catch {
+                didFailToResolveDeepLinkReturnUrl(error: error)
+            }
+        }
+        return true
+    }
 }
 
 // swiftlint:enable file_length type_body_length
