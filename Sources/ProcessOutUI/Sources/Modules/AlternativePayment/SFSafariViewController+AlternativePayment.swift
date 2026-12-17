@@ -63,7 +63,7 @@ extension SFSafariViewController {
         let api: ProcessOut = ProcessOut.shared // swiftlint:disable:this redundant_type_annotation
         let viewModel = DefaultSafariViewModel(
             callback: .customScheme(returnUrl.scheme ?? ""),
-            eventEmitter: api.eventEmitter,
+            deepLinksService: api.deepLinks,
             logger: api.logger,
             completion: { result in
                 completion(result.flatMap(Self.response(with:)))

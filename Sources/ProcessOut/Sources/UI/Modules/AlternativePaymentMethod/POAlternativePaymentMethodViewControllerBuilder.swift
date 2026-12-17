@@ -82,7 +82,7 @@ public final class POAlternativePaymentMethodViewControllerBuilder {
         )
         let configuration = DefaultSafariViewModelConfiguration(returnUrl: returnUrl, timeout: nil)
         let viewModel = DefaultSafariViewModel(
-            configuration: configuration, eventEmitter: api.eventEmitter, logger: api.logger, delegate: delegate
+            configuration: configuration, deepLinksService: api.deepLinks, logger: api.logger, delegate: delegate
         )
         viewController.delegate = viewModel
         viewController.setViewModel(viewModel)
