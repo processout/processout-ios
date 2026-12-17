@@ -80,10 +80,7 @@ public final class ProcessOut: @unchecked Sendable {
     @discardableResult
     public func processDeepLink(url: URL) -> Bool {
         logger.debug("Will process deep link: \(url)")
-        // Both receive the deep link until every subscriber of the event emitter moves to the deep links service.
-        let isHandledByDeepLinks = deepLinks.process(url: url)
-        let isHandledByEventEmitter = eventEmitter.emit(event: PODeepLinkReceivedEvent(url: url))
-        return isHandledByDeepLinks || isHandledByEventEmitter
+        return deepLinks.process(url: url)
     }
 
     // MARK: - SPI
@@ -113,12 +110,6 @@ public final class ProcessOut: @unchecked Sendable {
     /// Deep links service.
     package private(set) lazy var deepLinks: PODeepLinksService = {
         DefaultDeepLinksService(logger: serviceLogger)
-    }()
-
-    /// Event emitter to use for events exchange.
-    @_spi(PO)
-    public private(set) lazy var eventEmitter: POEventEmitter = {
-        LocalEventEmitter(logger: serviceLogger)
     }()
 
     /// Web authentication session.
@@ -238,7 +229,6 @@ public final class ProcessOut: @unchecked Sendable {
         _ = serviceLogger
         _ = connectorLogger
         _ = httpConnector
-        _ = eventEmitter
         _ = deepLinks
         _ = webAuthenticationSession
         _ = customerActions
