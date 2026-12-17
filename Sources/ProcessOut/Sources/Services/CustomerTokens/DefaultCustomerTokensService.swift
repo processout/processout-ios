@@ -17,6 +17,7 @@ final class DefaultCustomerTokensService: POCustomerTokensService {
         self.customerActionsService = customerActionsService
         self.eventEmitter = eventEmitter
         self.logger = logger
+        delegates = .init()
     }
 
     // MARK: - POCustomerTokensService
@@ -47,6 +48,19 @@ final class DefaultCustomerTokensService: POCustomerTokensService {
     func deleteCustomerToken(request: PODeleteCustomerTokenRequest) async throws(POFailure) {
         try await repository.delete(request: request)
         eventEmitter.emit(event: POCustomerTokenDeletedEvent(customerId: request.customerId, tokenId: request.tokenId))
+        for delegate in delegates.delegates {
+            await delegate.customerTokensService(
+                self, didDeleteCustomerToken: request.tokenId, customerId: request.customerId
+            )
+        }
+    }
+
+    func add(delegate: POCustomerTokensServiceDelegate) {
+        delegates.add(delegate)
+    }
+
+    func remove(delegate: POCustomerTokensServiceDelegate) {
+        delegates.remove(delegate)
     }
 
     // MARK: - Private Properties
@@ -55,6 +69,7 @@ final class DefaultCustomerTokensService: POCustomerTokensService {
     private let customerActionsService: CustomerActionsService
     private let eventEmitter: POEventEmitter
     private let logger: POLogger
+    private let delegates: MulticastDelegate<POCustomerTokensServiceDelegate>
 
     // MARK: - Private Methods
 

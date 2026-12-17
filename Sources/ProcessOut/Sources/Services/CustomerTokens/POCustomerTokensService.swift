@@ -31,6 +31,16 @@ public protocol POCustomerTokensService: POService { // sourcery: AutoCompletion
 
     /// Deletes customer token.
     func deleteCustomerToken(request: PODeleteCustomerTokenRequest) async throws(POFailure)
+
+    /// Adds the given delegate. If the service already has the delegate, the method does nothing.
+    ///
+    /// The service holds the delegate weakly.
+    @_spi(PO)
+    func add(delegate: POCustomerTokensServiceDelegate)
+
+    /// Removes the given delegate. If the service does not have the delegate, the method does nothing.
+    @_spi(PO)
+    func remove(delegate: POCustomerTokensServiceDelegate)
 }
 
 extension POCustomerTokensService {
@@ -38,5 +48,15 @@ extension POCustomerTokensService {
     @_spi(PO)
     public func createCustomerToken(request: POCreateCustomerTokenRequest) async throws(POFailure) -> POCustomerToken {
         throw POFailure(code: .Mobile.generic)
+    }
+
+    @_spi(PO)
+    public func add(delegate: POCustomerTokensServiceDelegate) {
+        // Ignored by default.
+    }
+
+    @_spi(PO)
+    public func remove(delegate: POCustomerTokensServiceDelegate) {
+        // Ignored by default.
     }
 }
