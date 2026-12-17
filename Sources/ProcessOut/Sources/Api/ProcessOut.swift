@@ -125,7 +125,7 @@ public final class ProcessOut: @unchecked Sendable {
     @_spi(PO)
     public private(set) lazy var webAuthenticationSession: POWebAuthenticationSession = {
         ThrottledWebAuthenticationSessionDecorator(
-            session: DefaultWebAuthenticationSession(eventEmitter: eventEmitter)
+            session: DefaultWebAuthenticationSession(deepLinksService: deepLinks)
         )
     }()
 
