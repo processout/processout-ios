@@ -5,8 +5,6 @@
 //  Created by Andrii Vysotskyi on 22.04.2025.
 //
 
-// swiftlint:disable type_body_length
-
 @_spi(PO) import ProcessOut
 @_spi(PO) import NetceteraShim
 import ThreeDS_SDK
@@ -26,7 +24,7 @@ public actor PONetcetera3DS2Service: PO3DS2Service {
         configuration: PONetcetera3DS2ServiceConfiguration = .init(),
         delegate: PONetcetera3DS2ServiceDelegate? = nil
     ) {
-        self.eventEmitter = ProcessOut.shared.eventEmitter
+        self.deepLinksService = ProcessOut.shared.deepLinks
         self.logger = ProcessOut.shared.logger
         self.configuration = configuration
         self.delegate = delegate
@@ -95,7 +93,7 @@ public actor PONetcetera3DS2Service: PO3DS2Service {
         case .ready(let context):
             state = .cleaning
             await tearDown(service: context.service, transaction: context.transaction)
-            deepLinkObservation = nil
+            deepLinksService.remove(delegate: self)
             state = .idle
         case .authenticating, .challenging, .cleaning:
             logger.warn("Ignoring clean() while another operation is in progress.")
@@ -107,10 +105,10 @@ public actor PONetcetera3DS2Service: PO3DS2Service {
     init(
         configuration: PONetcetera3DS2ServiceConfiguration = .init(),
         delegate: PONetcetera3DS2ServiceDelegate? = nil,
-        eventEmitter: POEventEmitter,
+        deepLinksService: PODeepLinksService,
         logger: POLogger
     ) {
-        self.eventEmitter = eventEmitter
+        self.deepLinksService = deepLinksService
         self.logger = logger
         self.configuration = configuration
         self.delegate = delegate
@@ -143,11 +141,10 @@ public actor PONetcetera3DS2Service: PO3DS2Service {
     // MARK: - Private Properties
 
     private let configuration: PONetcetera3DS2ServiceConfiguration
-    private let eventEmitter: POEventEmitter
+    private let deepLinksService: PODeepLinksService
     private let logger: POLogger
 
     private var state: State = .idle
-    private var deepLinkObservation: AnyObject?
 
     // MARK: - Authentication
 
@@ -319,20 +316,20 @@ public actor PONetcetera3DS2Service: PO3DS2Service {
             return
         }
         challengeParameters.setThreeDSRequestorAppURL(threeDSRequestorAppURL: threeDSRequestorAppURL.absoluteString)
-        observeDeepLinks()
-    }
-
-    private func observeDeepLinks() {
-        deepLinkObservation = eventEmitter.on(PODeepLinkReceivedEvent.self) { event in
-            let userActivitySchemes: Set<String> = ["http", "https"]
-            if let scheme = event.url.scheme, userActivitySchemes.contains(scheme) {
-                let userActivity = NSUserActivity(activityType: NSUserActivityTypeBrowsingWeb)
-                userActivity.webpageURL = event.url
-                return ThreeDSSDKAppDelegate.shared.appOpened(userActivity: userActivity)
-            }
-            return ThreeDSSDKAppDelegate.shared.appOpened(url: event.url)
-        }
+        deepLinksService.add(delegate: self)
     }
 }
 
-// swiftlint:enable type_body_length
+extension PONetcetera3DS2Service: PODeepLinkDelegate {
+
+    @MainActor
+    package func deepLinksService(_ service: any PODeepLinksService, open url: URL) -> Bool {
+        let userActivitySchemes: Set<String> = ["http", "https"]
+        if let scheme = url.scheme, userActivitySchemes.contains(scheme) {
+            let userActivity = NSUserActivity(activityType: NSUserActivityTypeBrowsingWeb)
+            userActivity.webpageURL = url
+            return ThreeDSSDKAppDelegate.shared.appOpened(userActivity: userActivity)
+        }
+        return ThreeDSSDKAppDelegate.shared.appOpened(url: url)
+    }
+}
