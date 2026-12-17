@@ -8,8 +8,7 @@
 import Foundation
 
 /// A delegate that handles deep links.
-@_spi(PO)
-public protocol PODeepLinkDelegate: AnyObject, Sendable {
+package protocol PODeepLinkDelegate: AnyObject, Sendable {
 
     /// Asks the delegate to open the given deep link.
     ///

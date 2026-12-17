@@ -111,8 +111,7 @@ public final class ProcessOut: @unchecked Sendable {
     }()
 
     /// Deep links service.
-    @_spi(PO)
-    public private(set) lazy var deepLinks: PODeepLinksService = {
+    package private(set) lazy var deepLinks: PODeepLinksService = {
         DefaultDeepLinksService(logger: serviceLogger)
     }()
 

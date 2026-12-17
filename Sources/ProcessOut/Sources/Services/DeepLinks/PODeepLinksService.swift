@@ -10,8 +10,7 @@ import Foundation
 /// A service that delivers deep links to its delegates.
 ///
 /// The service holds each delegate weakly.
-@_spi(PO)
-public protocol PODeepLinksService: POService {
+package protocol PODeepLinksService: POService {
 
     /// Delivers the given deep link to every delegate.
     ///
