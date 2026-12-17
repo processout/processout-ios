@@ -76,10 +76,15 @@ public final class ProcessOut: @unchecked Sendable {
     /// links are supported.
     ///
     /// - Returns: `true` if the URL is expected and will be handled by SDK. `false` otherwise.
+    @MainActor
+    @preconcurrency
     @discardableResult
     public func processDeepLink(url: URL) -> Bool {
         logger.debug("Will process deep link: \(url)")
-        return eventEmitter.emit(event: PODeepLinkReceivedEvent(url: url))
+        // Both receive the deep link until every subscriber of the event emitter moves to the deep links service.
+        let isHandledByDeepLinks = deepLinks.process(url: url)
+        let isHandledByEventEmitter = eventEmitter.emit(event: PODeepLinkReceivedEvent(url: url))
+        return isHandledByDeepLinks || isHandledByEventEmitter
     }
 
     // MARK: - SPI
@@ -104,6 +109,12 @@ public final class ProcessOut: @unchecked Sendable {
             configuration: unsafeConfiguration,
             additionalDestinations: telemetryService
         )
+    }()
+
+    /// Deep links service.
+    @_spi(PO)
+    public private(set) lazy var deepLinks: PODeepLinksService = {
+        DefaultDeepLinksService(logger: serviceLogger)
     }()
 
     /// Event emitter to use for events exchange.
@@ -230,6 +241,7 @@ public final class ProcessOut: @unchecked Sendable {
         _ = connectorLogger
         _ = httpConnector
         _ = eventEmitter
+        _ = deepLinks
         _ = webAuthenticationSession
         _ = customerActions
         _ = gatewayConfigurations
