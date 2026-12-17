@@ -34,7 +34,7 @@ extension PODynamicCheckoutView {
                 invoicesService: ProcessOut.shared.invoices,
                 cardsService: ProcessOut.shared.cards,
                 alternativePaymentsService: ProcessOut.shared.alternativePayments,
-                eventEmitter: ProcessOut.shared.eventEmitter,
+                customerTokensService: ProcessOut.shared.customerTokens,
                 logger: logger,
                 completion: completion
             )

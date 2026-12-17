@@ -10,12 +10,10 @@ final class DefaultCustomerTokensService: POCustomerTokensService {
     init(
         repository: CustomerTokensRepository,
         customerActionsService: CustomerActionsService,
-        eventEmitter: POEventEmitter,
         logger: POLogger
     ) {
         self.repository = repository
         self.customerActionsService = customerActionsService
-        self.eventEmitter = eventEmitter
         self.logger = logger
         delegates = .init()
     }
@@ -47,7 +45,6 @@ final class DefaultCustomerTokensService: POCustomerTokensService {
 
     func deleteCustomerToken(request: PODeleteCustomerTokenRequest) async throws(POFailure) {
         try await repository.delete(request: request)
-        eventEmitter.emit(event: POCustomerTokenDeletedEvent(customerId: request.customerId, tokenId: request.tokenId))
         for delegate in delegates.delegates {
             await delegate.customerTokensService(
                 self, didDeleteCustomerToken: request.tokenId, customerId: request.customerId
@@ -67,7 +64,6 @@ final class DefaultCustomerTokensService: POCustomerTokensService {
 
     private let repository: CustomerTokensRepository
     private let customerActionsService: CustomerActionsService
-    private let eventEmitter: POEventEmitter
     private let logger: POLogger
     private let delegates: MulticastDelegate<POCustomerTokensServiceDelegate>
 

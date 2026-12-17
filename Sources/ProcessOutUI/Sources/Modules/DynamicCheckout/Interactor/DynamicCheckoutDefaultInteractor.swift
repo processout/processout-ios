@@ -21,7 +21,7 @@ final class DynamicCheckoutDefaultInteractor:
         invoicesService: POInvoicesService,
         cardsService: POCardsService,
         alternativePaymentsService: POAlternativePaymentsService,
-        eventEmitter: POEventEmitter,
+        customerTokensService: POCustomerTokensService,
         logger: POLogger,
         completion: @escaping (Result<Void, POFailure>) -> Void
     ) {
@@ -31,7 +31,7 @@ final class DynamicCheckoutDefaultInteractor:
         self.invoicesService = invoicesService
         self.cardsService = cardsService
         self.alternativePaymentsService = alternativePaymentsService
-        self.eventEmitter = eventEmitter
+        self.customerTokensService = customerTokensService
         self.logger = logger
         self.completion = completion
         super.init(state: .idle)
@@ -72,7 +72,7 @@ final class DynamicCheckoutDefaultInteractor:
             }
         }
         state = .starting(.init(task: task))
-        observeGlobalEvents()
+        customerTokensService.add(delegate: self)
     }
 
     func setShouldSaveSelectedPaymentMethod(_ shouldSave: Bool) {
@@ -172,7 +172,7 @@ final class DynamicCheckoutDefaultInteractor:
     private let invoicesService: POInvoicesService
     private let cardsService: POCardsService
     private let alternativePaymentsService: POAlternativePaymentsService
-    private let eventEmitter: POEventEmitter
+    private let customerTokensService: POCustomerTokensService
     private let completion: (Result<Void, POFailure>) -> Void
 
     private var logger: POLogger
@@ -792,66 +792,6 @@ final class DynamicCheckoutDefaultInteractor:
         delegate?.dynamicCheckout(didEmitEvent: event)
     }
 
-    // MARK: - Global Events
-
-    private var customerTokenDeletedSubscription: AnyObject?
-
-    private func observeGlobalEvents() {
-        customerTokenDeletedSubscription = eventEmitter.on(POCustomerTokenDeletedEvent.self) { [weak self] event in
-            Task { @MainActor [weak self] in
-                self?.onCustomerTokenDeleted(event: event)
-            }
-            return true
-        }
-    }
-
-    private func onCustomerTokenDeleted(event: POCustomerTokenDeletedEvent) {
-        switch state {
-        case .restarting(let currentState) where currentState.snapshot.snapshot.invoice.customerId == event.customerId:
-            var newStartedState = currentState.snapshot.snapshot
-            newStartedState.paymentMethods.removeAll { paymentMethod in
-                paymentMethod.id == event.tokenId
-            }
-            var newState = currentState
-            newState.snapshot.snapshot = newStartedState
-            if currentState.pendingPaymentMethodId == event.tokenId {
-                newState.pendingPaymentMethodId = nil
-                newState.shouldStartPendingPaymentMethod = false
-            }
-            state = .restarting(newState)
-        case .started(let currentState) where currentState.invoice.customerId == event.customerId:
-            var newState = currentState
-            newState.paymentMethods.removeAll { paymentMethod in
-                paymentMethod.id == event.tokenId
-            }
-            state = .started(newState)
-        case .selected(let currentState) where currentState.snapshot.invoice.customerId == event.customerId:
-            var newStartedState = currentState.snapshot
-            newStartedState.paymentMethods.removeAll { paymentMethod in
-                paymentMethod.id == event.tokenId
-            }
-            if currentState.paymentMethod.id == event.tokenId {
-                state = .started(newStartedState)
-            } else {
-                var newState = currentState
-                newState.snapshot = newStartedState
-                state = .selected(newState)
-            }
-        case .paymentProcessing(let currentState) where currentState.snapshot.invoice.customerId == event.customerId:
-            // Even if the currently processed payment method was deleted, the underlying operation
-            // is not canceled, allowing it to complete naturally.
-            var newStartedState = currentState.snapshot
-            newStartedState.paymentMethods.removeAll { paymentMethod in
-                paymentMethod.id == event.tokenId
-            }
-            var newState = currentState
-            newState.snapshot = newStartedState
-            state = .paymentProcessing(newState)
-        default:
-            break // Nothing to do
-        }
-    }
-
     // MARK: - Utils
 
     private func invalidateInvoiceIfPossible() {
@@ -1014,6 +954,58 @@ extension DynamicCheckoutDefaultInteractor: PONativeAlternativePaymentDelegateV2
             paymentMethod: paymentMethod, parameters: parameters
         )
         return await delegate?.dynamicCheckout(alternativePaymentDefaultsWith: request) ?? [:]
+    }
+}
+
+extension DynamicCheckoutDefaultInteractor: POCustomerTokensServiceDelegate {
+
+    func customerTokensService(
+        _ service: POCustomerTokensService, didDeleteCustomerToken tokenId: String, customerId: String
+    ) {
+        switch state {
+        case .restarting(let currentState) where currentState.snapshot.snapshot.invoice.customerId == customerId:
+            var newStartedState = currentState.snapshot.snapshot
+            newStartedState.paymentMethods.removeAll { paymentMethod in
+                paymentMethod.id == tokenId
+            }
+            var newState = currentState
+            newState.snapshot.snapshot = newStartedState
+            if currentState.pendingPaymentMethodId == tokenId {
+                newState.pendingPaymentMethodId = nil
+                newState.shouldStartPendingPaymentMethod = false
+            }
+            state = .restarting(newState)
+        case .started(let currentState) where currentState.invoice.customerId == customerId:
+            var newState = currentState
+            newState.paymentMethods.removeAll { paymentMethod in
+                paymentMethod.id == tokenId
+            }
+            state = .started(newState)
+        case .selected(let currentState) where currentState.snapshot.invoice.customerId == customerId:
+            var newStartedState = currentState.snapshot
+            newStartedState.paymentMethods.removeAll { paymentMethod in
+                paymentMethod.id == tokenId
+            }
+            if currentState.paymentMethod.id == tokenId {
+                state = .started(newStartedState)
+            } else {
+                var newState = currentState
+                newState.snapshot = newStartedState
+                state = .selected(newState)
+            }
+        case .paymentProcessing(let currentState) where currentState.snapshot.invoice.customerId == customerId:
+            // Even if the currently processed payment method was deleted, the underlying operation
+            // is not canceled, allowing it to complete naturally.
+            var newStartedState = currentState.snapshot
+            newStartedState.paymentMethods.removeAll { paymentMethod in
+                paymentMethod.id == tokenId
+            }
+            var newState = currentState
+            newState.snapshot = newStartedState
+            state = .paymentProcessing(newState)
+        default:
+            break // Nothing to do
+        }
     }
 }
 

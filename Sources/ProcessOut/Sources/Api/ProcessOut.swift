@@ -67,7 +67,6 @@ public final class ProcessOut: @unchecked Sendable {
         DefaultCustomerTokensService(
             repository: HttpCustomerTokensRepository(connector: httpConnector),
             customerActionsService: customerActions,
-            eventEmitter: eventEmitter,
             logger: serviceLogger
         )
     }()
