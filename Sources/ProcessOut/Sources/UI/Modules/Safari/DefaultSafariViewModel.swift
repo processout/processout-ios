@@ -8,17 +8,19 @@
 import Foundation
 import SafariServices
 
+// The class is `@unchecked Sendable` only to satisfy the warning that the `PODeepLinkDelegate` conformance causes.
+// It is not thread-safe, so use it only on the main thread.
 @available(*, deprecated)
-final class DefaultSafariViewModel: NSObject, SFSafariViewControllerDelegate {
+final class DefaultSafariViewModel: NSObject, SFSafariViewControllerDelegate, @unchecked Sendable {
 
     init(
         configuration: DefaultSafariViewModelConfiguration,
-        eventEmitter: POEventEmitter,
+        deepLinksService: PODeepLinksService,
         logger: POLogger,
         delegate: DefaultSafariViewModelDelegate
     ) {
         self.configuration = configuration
-        self.eventEmitter = eventEmitter
+        self.deepLinksService = deepLinksService
         self.logger = logger
         self.delegate = delegate
         state = .idle
@@ -33,9 +35,7 @@ final class DefaultSafariViewModel: NSObject, SFSafariViewControllerDelegate {
                 self?.setCompletedState(with: POFailure(code: .timeout(.mobile)))
             }
         }
-        deepLinkObserver = eventEmitter.on(PODeepLinkReceivedEvent.self) { [weak self] event in
-            self?.setCompletedState(with: event.url) ?? false
-        }
+        deepLinksService.add(delegate: self)
         state = .started
     }
 
@@ -78,12 +78,11 @@ final class DefaultSafariViewModel: NSObject, SFSafariViewControllerDelegate {
     // MARK: - Private Properties
 
     private let configuration: DefaultSafariViewModelConfiguration
-    private let eventEmitter: POEventEmitter
+    private let deepLinksService: PODeepLinksService
     private let logger: POLogger
     private let delegate: DefaultSafariViewModelDelegate
 
     private var state: State
-    private var deepLinkObserver: AnyObject?
     private var timeoutTimer: Timer?
 
     // MARK: - Private Methods
@@ -130,6 +129,14 @@ final class DefaultSafariViewModel: NSObject, SFSafariViewControllerDelegate {
 
     private func invalidateObservers() {
         timeoutTimer?.invalidate()
-        deepLinkObserver = nil
+        deepLinksService.remove(delegate: self)
+    }
+}
+
+@available(*, deprecated)
+extension DefaultSafariViewModel: PODeepLinkDelegate {
+
+    func deepLinksService(_ service: PODeepLinksService, open url: URL) -> Bool {
+        setCompletedState(with: url)
     }
 }

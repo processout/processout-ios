@@ -95,7 +95,7 @@ public final class POWebAuthenticationSession {
         let viewModel = DefaultSafariViewModel(
             callback: callback,
             timeout: timeout,
-            eventEmitter: ProcessOut.shared.eventEmitter,
+            deepLinksService: ProcessOut.shared.deepLinks,
             logger: ProcessOut.shared.logger,
             completion: { [weak self] result in
                 self?.complete(with: result)

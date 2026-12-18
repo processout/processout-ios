@@ -39,7 +39,6 @@ public final class ProcessOut: @unchecked Sendable {
         DefaultInvoicesService(
             repository: HttpInvoicesRepository(connector: httpConnector),
             customerActionsService: customerActions,
-            eventEmitter: eventEmitter,
             logger: serviceLogger
         )
     }()
@@ -68,7 +67,6 @@ public final class ProcessOut: @unchecked Sendable {
         DefaultCustomerTokensService(
             repository: HttpCustomerTokensRepository(connector: httpConnector),
             customerActionsService: customerActions,
-            eventEmitter: eventEmitter,
             logger: serviceLogger
         )
     }()
@@ -76,11 +74,19 @@ public final class ProcessOut: @unchecked Sendable {
     /// Call this method in your app or scene delegate whenever your implementation receives incoming URL. Only deep
     /// links are supported.
     ///
+    /// - Important: Call this method from the main actor.
+    ///
     /// - Returns: `true` if the URL is expected and will be handled by SDK. `false` otherwise.
+    @MainActor
+    @preconcurrency
     @discardableResult
     public func processDeepLink(url: URL) -> Bool {
+        if !Thread.isMainThread {
+            logger.warn("Deep link was processed outside the main actor, which is not supported.")
+            assertionFailure("processDeepLink(url:) must be called from the main actor.")
+        }
         logger.debug("Will process deep link: \(url)")
-        return eventEmitter.emit(event: PODeepLinkReceivedEvent(url: url))
+        return deepLinks.process(url: url)
     }
 
     // MARK: - SPI
@@ -107,17 +113,16 @@ public final class ProcessOut: @unchecked Sendable {
         )
     }()
 
-    /// Event emitter to use for events exchange.
-    @_spi(PO)
-    public private(set) lazy var eventEmitter: POEventEmitter = {
-        LocalEventEmitter(logger: serviceLogger)
+    /// Deep links service.
+    package private(set) lazy var deepLinks: PODeepLinksService = {
+        DefaultDeepLinksService(logger: serviceLogger)
     }()
 
     /// Web authentication session.
     @_spi(PO)
     public private(set) lazy var webAuthenticationSession: POWebAuthenticationSession = {
         ThrottledWebAuthenticationSessionDecorator(
-            session: DefaultWebAuthenticationSession(eventEmitter: eventEmitter)
+            session: DefaultWebAuthenticationSession(deepLinksService: deepLinks)
         )
     }()
 
@@ -230,7 +235,7 @@ public final class ProcessOut: @unchecked Sendable {
         _ = serviceLogger
         _ = connectorLogger
         _ = httpConnector
-        _ = eventEmitter
+        _ = deepLinks
         _ = webAuthenticationSession
         _ = customerActions
         _ = gatewayConfigurations

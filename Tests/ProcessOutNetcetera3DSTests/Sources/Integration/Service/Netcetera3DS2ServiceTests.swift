@@ -22,7 +22,7 @@ struct Netcetera3DS2ServiceTests {
     @Test
     func authenticationRequestParameters_whenConfigurationIsInvalid_fails() async throws {
         // Given
-        let sut = PONetcetera3DS2Service(eventEmitter: processOut.eventEmitter, logger: processOut.logger)
+        let sut = PONetcetera3DS2Service(deepLinksService: processOut.deepLinks, logger: processOut.logger)
         let configuration = PO3DS2Configuration(
             directoryServerId: "",
             directoryServerPublicKey: "",
@@ -43,7 +43,7 @@ struct Netcetera3DS2ServiceTests {
     @Test
     func authenticationRequestParameters_whenDirectoryServerIsKnown_ignoresInvalidPublicKey() async throws {
         // Given
-        let sut = PONetcetera3DS2Service(eventEmitter: processOut.eventEmitter, logger: processOut.logger)
+        let sut = PONetcetera3DS2Service(deepLinksService: processOut.deepLinks, logger: processOut.logger)
         let configuration = PO3DS2Configuration(
             directoryServerId: "A000000003",
             directoryServerPublicKey: "",
@@ -65,7 +65,7 @@ struct Netcetera3DS2ServiceTests {
     @Test
     func authenticationRequestParameters_whenDirectoryServerIsUnknown_succeeds() async throws {
         // Given
-        let sut = PONetcetera3DS2Service(eventEmitter: processOut.eventEmitter, logger: processOut.logger)
+        let sut = PONetcetera3DS2Service(deepLinksService: processOut.deepLinks, logger: processOut.logger)
         let configuration = PO3DS2Configuration(
             directoryServerId: "0000123456",
             directoryServerPublicKey:
@@ -101,7 +101,7 @@ struct Netcetera3DS2ServiceTests {
     @Test
     func authenticationRequestParameters_whenAnotherAuthenticationIsInProgress_fails() async throws {
         // Given
-        let sut = PONetcetera3DS2Service(eventEmitter: processOut.eventEmitter, logger: processOut.logger)
+        let sut = PONetcetera3DS2Service(deepLinksService: processOut.deepLinks, logger: processOut.logger)
         _ = try await sut.authenticationRequestParameters(configuration: Self.knownDirectoryServerConfiguration())
 
         // When
@@ -116,7 +116,7 @@ struct Netcetera3DS2ServiceTests {
     @Test
     func authenticationRequestParameters_afterFailure_succeeds() async throws {
         // Given
-        let sut = PONetcetera3DS2Service(eventEmitter: processOut.eventEmitter, logger: processOut.logger)
+        let sut = PONetcetera3DS2Service(deepLinksService: processOut.deepLinks, logger: processOut.logger)
         let invalidConfiguration = PO3DS2Configuration(
             directoryServerId: "",
             directoryServerPublicKey: "",
@@ -143,7 +143,7 @@ struct Netcetera3DS2ServiceTests {
     @Test
     func authenticationRequestParameters_afterClean_succeeds() async throws {
         // Given
-        let sut = PONetcetera3DS2Service(eventEmitter: processOut.eventEmitter, logger: processOut.logger)
+        let sut = PONetcetera3DS2Service(deepLinksService: processOut.deepLinks, logger: processOut.logger)
         _ = try await sut.authenticationRequestParameters(configuration: Self.knownDirectoryServerConfiguration())
         await sut.clean()
 
@@ -162,7 +162,7 @@ struct Netcetera3DS2ServiceTests {
     @Test
     func performChallenge_whenThereIsNoTransaction_fails() async throws {
         // Given
-        let sut = PONetcetera3DS2Service(eventEmitter: processOut.eventEmitter, logger: processOut.logger)
+        let sut = PONetcetera3DS2Service(deepLinksService: processOut.deepLinks, logger: processOut.logger)
         let parameters = PO3DS2ChallengeParameters(
             acsTransactionId: "", acsReferenceNumber: "", acsSignedContent: "", threeDSServerTransactionId: ""
         )
@@ -176,7 +176,7 @@ struct Netcetera3DS2ServiceTests {
     @Test
     func performChallenge_whenTransactionIdDoesNotMatch_fails() async throws {
         // Given
-        let sut = PONetcetera3DS2Service(eventEmitter: processOut.eventEmitter, logger: processOut.logger)
+        let sut = PONetcetera3DS2Service(deepLinksService: processOut.deepLinks, logger: processOut.logger)
         _ = try await sut.authenticationRequestParameters(configuration: Self.knownDirectoryServerConfiguration())
         let parameters = PO3DS2ChallengeParameters(
             acsTransactionId: "", acsReferenceNumber: "", acsSignedContent: "", threeDSServerTransactionId: "other"

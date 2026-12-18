@@ -32,7 +32,7 @@ extension SFSafariViewController {
         let viewModel = DefaultSafariViewModel(
             callback: .customScheme(returnUrl.scheme ?? ""),
             timeout: redirect.timeout,
-            eventEmitter: api.eventEmitter,
+            deepLinksService: api.deepLinks,
             logger: api.logger,
             completion: { result in
                 completion(result.map(Self.token(with:)))

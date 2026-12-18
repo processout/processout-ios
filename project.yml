@@ -8,6 +8,7 @@ settings:
   LOCALIZATION_PREFERS_STRING_CATALOGS: true
   ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS: false
   BUILD_LIBRARY_FOR_DISTRIBUTION: true
+  SWIFT_PACKAGE_NAME: ProcessOut
 options:
   transitivelyLinkDependencies: true
 packages:

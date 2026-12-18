@@ -11,8 +11,8 @@ import AuthenticationServices
 final class DefaultWebAuthenticationSession:
     NSObject, POWebAuthenticationSession, ASWebAuthenticationPresentationContextProviding {
 
-    nonisolated init(eventEmitter: POEventEmitter) {
-        self.eventEmitter = eventEmitter
+    nonisolated init(deepLinksService: PODeepLinksService) {
+        self.deepLinksService = deepLinksService
         super.init()
     }
 
@@ -21,7 +21,7 @@ final class DefaultWebAuthenticationSession:
     func authenticate(using request: POWebAuthenticationRequest) async throws(POFailure) -> URL {
         let redirectUrl = try Self.normalize(url: request.url)
         let operationProxy = WebAuthenticationOperationProxy(
-            callback: request.callback, eventEmitter: eventEmitter
+            callback: request.callback, deepLinksService: deepLinksService
         )
         let result = await withTaskCancellationHandler(
             operation: {
@@ -71,7 +71,7 @@ final class DefaultWebAuthenticationSession:
 
     // MARK: - Private Properties
 
-    private let eventEmitter: POEventEmitter
+    private let deepLinksService: PODeepLinksService
 
     // MARK: - Private Methods
 

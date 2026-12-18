@@ -18,7 +18,6 @@ struct CustomerTokensServiceTests {
         sut = processOut.customerTokens
         cardsService = processOut.cards
         invoicesService = processOut.invoices
-        eventEmitter = processOut.eventEmitter
     }
 
     // MARK: - Tests
@@ -79,21 +78,17 @@ struct CustomerTokensServiceTests {
     }
 
     @Test
-    func deleteCustomerToken_sendsEvent() async throws {
+    @MainActor
+    func deleteCustomerToken_notifiesDelegate() async throws {
         // Given
         let invoice = try await invoicesService.createInvoice(
             request: .init(name: UUID().uuidString, amount: 1, currency: "USD", customerId: Constants.customerId)
         )
         let token = try await createToken(verify: false)
-        let didReceiveEvent = POUnfairlyLocked(wrappedValue: false)
+        let delegate = CustomerTokensServiceDelegateSpy()
+        sut.add(delegate: delegate)
 
         // When
-        let eventSubscription = eventEmitter.on(POCustomerTokenDeletedEvent.self) { event in
-            #expect(event.customerId == Constants.customerId)
-            #expect(event.tokenId == token.id)
-            didReceiveEvent.withLock { $0 = true }
-            return true
-        }
         let request = PODeleteCustomerTokenRequest(
             customerId: token.customerId,
             tokenId: token.id,
@@ -102,8 +97,9 @@ struct CustomerTokensServiceTests {
         try await sut.deleteCustomerToken(request: request)
 
         // Then
-        didReceiveEvent.withLock { #expect($0 == true) }
-        _ = eventSubscription
+        #expect(delegate.deletedCustomerTokens.count == 1)
+        #expect(delegate.deletedCustomerTokens.first?.tokenId == token.id)
+        #expect(delegate.deletedCustomerTokens.first?.customerId == Constants.customerId)
     }
 
     // MARK: - Private Properties
@@ -111,12 +107,24 @@ struct CustomerTokensServiceTests {
     private let sut: POCustomerTokensService
     private let cardsService: POCardsService
     private let invoicesService: POInvoicesService
-    private let eventEmitter: POEventEmitter
 
     // MARK: - Private Methods
 
     private func createToken(verify: Bool) async throws -> POCustomerToken {
         let request = POCreateCustomerTokenRequest(customerId: Constants.customerId, verify: verify)
         return try await sut.createCustomerToken(request: request)
+    }
+}
+
+@MainActor
+private final class CustomerTokensServiceDelegateSpy: POCustomerTokensServiceDelegate {
+
+    /// The customer tokens that the service reported as deleted.
+    private(set) var deletedCustomerTokens: [(tokenId: String, customerId: String)] = []
+
+    func customerTokensService(
+        _ service: POCustomerTokensService, didDeleteCustomerToken tokenId: String, customerId: String
+    ) {
+        deletedCustomerTokens.append((tokenId, customerId))
     }
 }

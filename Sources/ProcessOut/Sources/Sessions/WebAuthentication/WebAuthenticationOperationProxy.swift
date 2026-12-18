@@ -13,23 +13,16 @@ final class WebAuthenticationOperationProxy {
     /// Continuation that is resumed with the authentication result.
     typealias Continuation = CheckedContinuation<Result<URL, POFailure>, Never>
 
-    init(callback: POWebAuthenticationCallback?, eventEmitter: POEventEmitter) {
+    init(callback: POWebAuthenticationCallback?, deepLinksService: PODeepLinksService) {
         self.callback = callback
-        self.eventEmitter = eventEmitter
+        self.deepLinksService = deepLinksService
     }
 
     func set(session: ASWebAuthenticationSession, continuation: Continuation) {
         switch state {
         case nil:
-            let observation = eventEmitter.on(PODeepLinkReceivedEvent.self) { [weak self] event in
-                self?.setCompleted(with: event) ?? false
-            }
-            let newState = State.Processing(
-                continuation: continuation,
-                session: session,
-                observation: observation,
-                startTime: .now()
-            )
+            deepLinksService.add(delegate: self)
+            let newState = State.Processing(continuation: continuation, session: session, startTime: .now())
             state = .processing(newState)
         case .processing:
             assertionFailure("Already in processing state.")
@@ -45,6 +38,7 @@ final class WebAuthenticationOperationProxy {
             state = .completed(newResult)
         case .processing(let currentState):
             state = .completed(newResult)
+            deepLinksService.remove(delegate: self)
             currentState.continuation.resume(returning: newResult)
             cancel(session: currentState.session, startTime: currentState.startTime)
         case .completed:
@@ -74,9 +68,6 @@ final class WebAuthenticationOperationProxy {
             /// Authentication session.
             let session: ASWebAuthenticationSession
 
-            /// OOB deep link observation.
-            let observation: AnyObject
-
             /// Start tme.
             let startTime: DispatchTime
         }
@@ -86,7 +77,7 @@ final class WebAuthenticationOperationProxy {
 
     // MARK: - Private Properties
 
-    private nonisolated let callback: POWebAuthenticationCallback?, eventEmitter: POEventEmitter
+    private let callback: POWebAuthenticationCallback?, deepLinksService: PODeepLinksService
     private var state: State?
 
     // MARK: - Private Methods
@@ -105,14 +96,15 @@ final class WebAuthenticationOperationProxy {
             session.cancel()
         }
     }
+}
 
-    private nonisolated func setCompleted(with event: PODeepLinkReceivedEvent) -> Bool {
-        if let callback, !callback.matches(url: event.url) {
+extension WebAuthenticationOperationProxy: PODeepLinkDelegate {
+
+    func deepLinksService(_ service: PODeepLinksService, open url: URL) -> Bool {
+        if let callback, !callback.matches(url: url) {
             return false
         }
-        Task { @MainActor in
-            setCompleted(with: .success(event.url))
-        }
+        setCompleted(with: .success(url))
         return true
     }
 }

@@ -63,7 +63,7 @@ final class DynamicCheckoutInteractorDefaultChildProvider: DynamicCheckoutIntera
             webAuthenticationSession: ProcessOut.shared.webAuthenticationSession,
             imagesRepository: imagesRepository,
             barcodeImageProvider: DefaultBarcodeImageProvider(logger: logger),
-            eventEmitter: ProcessOut.shared.eventEmitter,
+            deepLinksService: ProcessOut.shared.deepLinks,
             logger: logger,
             completion: { _ in }
         )
