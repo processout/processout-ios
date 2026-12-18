@@ -13,8 +13,9 @@ protocol NativeAlternativePaymentServiceAdapter {
         with request: NativeAlternativePaymentServiceAdapterRequest
     ) async throws(POFailure) -> NativeAlternativePaymentServiceAdapterResponse
 
+    /// Polls the payment until it leaves the customer action with the given ID.
     func expectPaymentCompletion(
-        with request: NativeAlternativePaymentServiceAdapterRequest
+        with request: NativeAlternativePaymentServiceAdapterRequest, actionId: String?
     ) async throws(POFailure) -> NativeAlternativePaymentServiceAdapterResponse
 
     func resolveUrl(

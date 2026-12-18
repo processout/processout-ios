@@ -54,12 +54,12 @@ final class DefaultNativeAlternativePaymentServiceAdapter: NativeAlternativePaym
     }
 
     func expectPaymentCompletion(
-        with request: NativeAlternativePaymentServiceAdapterRequest
+        with request: NativeAlternativePaymentServiceAdapterRequest, actionId: String?
     ) async throws(POFailure) -> NativeAlternativePaymentServiceAdapterResponse {
         try await retry(
             operation: { () async throws(POFailure) in
                 let response = try await self.continuePayment(with: request)
-                return response.state.isPending ? nil : response // Any other state is handled by caller
+                return response.isAwaitingAction(withId: actionId) ? nil : response // Caller handles new action
             },
             shouldRetry: { failure in
                 let retriableCodes: [POFailureCode] = [

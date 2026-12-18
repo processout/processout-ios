@@ -89,6 +89,9 @@ enum NativeAlternativePaymentInteractorState {
         /// Payment state.
         let paymentState: PONativeAlternativePaymentStateV2
 
+        /// The unique identifier of the customer action that the payment waits for, if any.
+        let actionId: String?
+
         /// Resolved elements.
         let elements: [NativeAlternativePaymentResolvedElement]
 

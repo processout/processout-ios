@@ -314,7 +314,8 @@ final class NativeAlternativePaymentDefaultInteractor:
                 break
             case .awaitingCompletion:
                 // Payment could become pending again after an automatic redirect that happened while awaiting
-                // completion. Polling never resolves with a pending state, so this doesn't cause a loop.
+                // completion, or wait for another customer action. Polling resolves with a pending state only
+                // when the action changes, so this doesn't cause a loop.
                 break
             default:
                 logger.debug("Ignoring attempt to wait for payment confirmation from unsupported state.")
@@ -328,6 +329,7 @@ final class NativeAlternativePaymentDefaultInteractor:
                 paymentMethod: paymentMethod,
                 invoice: response.invoice,
                 paymentState: response.state,
+                actionId: response.actionId,
                 elements: resolvedElements,
                 estimatedCompletionDate: nil,
                 isCancellable: configuration.paymentConfirmation.cancelButton?.disabledFor.isZero ?? true,
@@ -366,7 +368,9 @@ final class NativeAlternativePaymentDefaultInteractor:
                 let request = NativeAlternativePaymentServiceAdapterRequest(
                     flow: configuration.flow, localeIdentifier: configuration.localization.localeOverride?.identifier
                 )
-                let response = try await serviceAdapter.expectPaymentCompletion(with: request)
+                let response = try await serviceAdapter.expectPaymentCompletion(
+                    with: request, actionId: currentState.actionId
+                )
                 await setState(with: response)
             } catch {
                 setFailureState(error: error, paymentState: currentState.paymentState)
@@ -1066,6 +1070,7 @@ final class NativeAlternativePaymentDefaultInteractor:
         }
         let adapterResponse = NativeAlternativePaymentServiceAdapterResponse(
             state: response.state,
+            actionId: response.actionId,
             paymentMethod: response.paymentMethod,
             invoice: response.invoice,
             elements: response.elements,
@@ -1073,7 +1078,8 @@ final class NativeAlternativePaymentDefaultInteractor:
             availableActions: response.availableActions
         )
         switch state {
-        case .awaitingCompletion(var currentState) where !adapterResponse.state.isPending:
+        case .awaitingCompletion(var currentState)
+            where !adapterResponse.isAwaitingAction(withId: currentState.actionId):
             currentState.task?.cancel()
             currentState.task = Task {
                 await setState(with: adapterResponse)
@@ -1087,7 +1093,7 @@ final class NativeAlternativePaymentDefaultInteractor:
     private func didFailToResolveDeepLinkReturnUrl(error failure: POFailure) {
         // Redirect result is either unrelated to this payment or no longer needed, so payment continues as is.
         // When payment has advanced to another step, polling picks it up because it stops once payment
-        // is no longer pending.
+        // leaves the awaited customer action.
         let ignoredFailureCodes: [POFailureCode] = [
             .RequestValidation.redirectResultInvalid,
             .RequestValidation.redirectResultUnexpected,
