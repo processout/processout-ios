@@ -8,8 +8,10 @@
 import Foundation
 import SafariServices
 
+// The class is `@unchecked Sendable` only to satisfy the warning that the `PODeepLinkDelegate` conformance causes.
+// It is not thread-safe, so use it only on the main thread.
 @available(*, deprecated)
-final class DefaultSafariViewModel: NSObject, SFSafariViewControllerDelegate {
+final class DefaultSafariViewModel: NSObject, SFSafariViewControllerDelegate, @unchecked Sendable {
 
     init(
         configuration: DefaultSafariViewModelConfiguration,
@@ -131,6 +133,7 @@ final class DefaultSafariViewModel: NSObject, SFSafariViewControllerDelegate {
     }
 }
 
+@available(*, deprecated)
 extension DefaultSafariViewModel: PODeepLinkDelegate {
 
     func deepLinksService(_ service: PODeepLinksService, open url: URL) -> Bool {
