@@ -453,15 +453,17 @@ final class NativeAlternativePaymentDefaultInteractor:
         var failedRedirectResults: [PONativeAlternativePaymentRedirectResultV2] = []
         for redirect in redirects {
             try Task.poCheckCancellation() // Redirect can't be reverted once started
-            let redirectResult = await uncheckedRedirect(to: redirect)
+            guard let redirectResult = try await uncheckedRedirect(to: redirect) else {
+                continue
+            }
             if redirectResult.success {
                 return redirectResult
             }
             failedRedirectResults.append(redirectResult)
         }
         guard !failedRedirectResults.isEmpty else {
-            // Only an empty list of redirects gets here, because every redirect produces a result.
-            throw POFailure(message: "No redirects to open.", code: .Mobile.internal)
+            // Redirects are either missing or all of unknown type.
+            throw POFailure(message: "No supported redirects to open.", code: .Mobile.internal)
         }
         let failedLinkKeys = failedRedirectResults.compactMap(\.failedLinkKeys).flatMap(\.self)
         return .init(
@@ -472,10 +474,13 @@ final class NativeAlternativePaymentDefaultInteractor:
     }
 
     /// - NOTE: Method doesn't check whether confirmation is actually required and always
-    /// returns result.
+    /// returns result, unless redirect type is unknown.
+    ///
+    /// - Throws: The web authentication failure if the redirect has no key. Only APM sessions set redirect keys and
+    ///   handle web redirect failures, so for other payments the failure ends the payment.
     private func uncheckedRedirect(
         to redirect: PONativeAlternativePaymentRedirectV2
-    ) async -> PONativeAlternativePaymentRedirectResultV2 {
+    ) async throws(POFailure) -> PONativeAlternativePaymentRedirectResultV2? {
         let failureReason: PONativeAlternativePaymentRedirectResultV2.FailureReason
         switch redirect.type {
         case .deepLink:
@@ -495,12 +500,12 @@ final class NativeAlternativePaymentDefaultInteractor:
             do throws(POFailure) {
                 let returnUrl = try await webAuthenticationSession.authenticate(using: authenticationRequest)
                 return .init(success: true, key: redirect.key, result: .init(url: returnUrl))
-            } catch {
+            } catch where redirect.key != nil {
                 failureReason = error.failureCode == .Mobile.cancelled ? .cancelled : .error
             }
         default:
             logger.warn("Skipping redirect of unknown type: \(redirect.type.rawValue).")
-            failureReason = .error
+            return nil
         }
         return .init(
             success: false,
