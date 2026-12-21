@@ -12,6 +12,12 @@ public struct PONativeAlternativePaymentAuthorizationResponseV2: Sendable, Decod
     /// Payment state.
     public let state: PONativeAlternativePaymentStateV2
 
+    /// The unique identifier of the customer action that the payment waits for, if any.
+    ///
+    /// The identifier stays the same while the payment waits for the same action, for example when another redirect
+    /// of that action is shown. A new or absent identifier means that the payment has left that action.
+    public let actionId: String?
+
     /// Payment method information.
     public let paymentMethod: PONativeAlternativePaymentMethodV2
 
@@ -23,4 +29,10 @@ public struct PONativeAlternativePaymentAuthorizationResponseV2: Sendable, Decod
 
     /// Redirect details.
     public let redirect: PONativeAlternativePaymentRedirectV2?
+
+    /// The other redirects of the customer action that did not fail, in the order to try them.
+    public let alternativeRedirects: [PONativeAlternativePaymentRedirectV2]?
+
+    /// Currently available actions to advance payment.
+    public let availableActions: [PONativeAlternativePaymentAvailableActionV2]?
 }
