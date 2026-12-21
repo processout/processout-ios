@@ -27,6 +27,9 @@ struct NativeAlternativePaymentServiceAdapterResponse {
     /// Redirect details.
     let redirect: PONativeAlternativePaymentRedirectV2?
 
+    /// The other redirects of the customer action that did not fail, in the order to try them.
+    let alternativeRedirects: [PONativeAlternativePaymentRedirectV2]?
+
     /// Currently available actions to advance payment.
     let availableActions: [PONativeAlternativePaymentAvailableActionV2]?
 }
@@ -40,6 +43,7 @@ extension NativeAlternativePaymentServiceAdapterResponse {
         self.invoice = authorizationResponse.invoice
         self.elements = authorizationResponse.elements
         self.redirect = authorizationResponse.redirect
+        self.alternativeRedirects = authorizationResponse.alternativeRedirects
         self.availableActions = authorizationResponse.availableActions
     }
 
@@ -50,6 +54,7 @@ extension NativeAlternativePaymentServiceAdapterResponse {
         self.invoice = nil
         self.elements = tokenizationResponse.elements
         self.redirect = tokenizationResponse.redirect
+        self.alternativeRedirects = tokenizationResponse.alternativeRedirects
         self.availableActions = tokenizationResponse.availableActions
     }
 }

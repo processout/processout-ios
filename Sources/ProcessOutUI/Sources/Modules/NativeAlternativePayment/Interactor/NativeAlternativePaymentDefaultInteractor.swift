@@ -143,7 +143,7 @@ final class NativeAlternativePaymentDefaultInteractor:
         }
         let task = Task {
             do throws(POFailure) {
-                try await uncheckedRedirect(to: currentState.redirect)
+                try await setState(afterRedirectTo: [currentState.redirect] + currentState.alternativeRedirects)
             } catch {
                 setFailureState(error: error, paymentState: currentState.paymentState)
             }
@@ -405,13 +405,14 @@ final class NativeAlternativePaymentDefaultInteractor:
                 paymentState: response.state,
                 elements: elements,
                 redirect: redirect,
+                alternativeRedirects: response.alternativeRedirects ?? [],
                 isCancellable: configuration.cancelButton?.disabledFor.isZero ?? true
             )
             sendDidStartEventIfNeeded()
             state = .awaitingRedirect(newState)
             enableCancellationAfterDelay()
         } else {
-            try await uncheckedRedirect(to: redirect)
+            try await setState(afterRedirectTo: [redirect] + (response.alternativeRedirects ?? []))
         }
     }
 
@@ -428,35 +429,86 @@ final class NativeAlternativePaymentDefaultInteractor:
         }
     }
 
-    private func uncheckedRedirect(to redirect: PONativeAlternativePaymentRedirectV2) async throws(POFailure) {
-        try Task.poCheckCancellation() // Redirect can't be reverted once started
-        delegate?.nativeAlternativePayment(
-            didEmitEvent: .willStartRedirect(.init(redirect: redirect))
+    /// Redirects the customer with the first of the given redirects that opens, and reports the result.
+    /// - NOTE: Redirecting state is virtual (transient), meaning it doesn't exist as an actual state in state machine.
+    private func setState(
+        afterRedirectTo redirects: [PONativeAlternativePaymentRedirectV2]
+    ) async throws(POFailure) {
+        let response = try await serviceAdapter.continuePayment(
+            with: .init(
+                flow: configuration.flow,
+                redirect: try await uncheckedRedirect(toOneOf: redirects),
+                localeIdentifier: configuration.localization.localeOverride?.identifier
+            )
         )
-        let redirectResult: PONativeAlternativePaymentRedirectResultV2?
+        await setState(with: response)
+    }
+
+    /// Tries the given redirects in order until one of them opens.
+    ///
+    /// - Returns: The result of the first redirect that opens, or a failure with the keys of the redirects that failed.
+    private func uncheckedRedirect(
+        toOneOf redirects: [PONativeAlternativePaymentRedirectV2]
+    ) async throws(POFailure) -> PONativeAlternativePaymentRedirectResultV2 {
+        var failedRedirectResults: [PONativeAlternativePaymentRedirectResultV2] = []
+        for redirect in redirects {
+            try Task.poCheckCancellation() // Redirect can't be reverted once started
+            let redirectResult = await uncheckedRedirect(to: redirect)
+            if redirectResult.success {
+                return redirectResult
+            }
+            failedRedirectResults.append(redirectResult)
+        }
+        guard !failedRedirectResults.isEmpty else {
+            // Only an empty list of redirects gets here, because every redirect produces a result.
+            throw POFailure(message: "No redirects to open.", code: .Mobile.internal)
+        }
+        let failedLinkKeys = failedRedirectResults.compactMap(\.failedLinkKeys).flatMap(\.self)
+        return .init(
+            success: false,
+            failureReason: failedRedirectResults.last?.failureReason,
+            failedLinkKeys: failedLinkKeys.isEmpty ? nil : failedLinkKeys // could be nil for legacy flows
+        )
+    }
+
+    /// - NOTE: Method doesn't check whether confirmation is actually required and always
+    /// returns result.
+    private func uncheckedRedirect(
+        to redirect: PONativeAlternativePaymentRedirectV2
+    ) async -> PONativeAlternativePaymentRedirectResultV2 {
+        let failureReason: PONativeAlternativePaymentRedirectResultV2.FailureReason
         switch redirect.type {
         case .deepLink:
-            let didOpenUrl = await openDeepLink(url: redirect.url)
-            redirectResult = redirect.confirmationRequired ? .init(success: didOpenUrl) : nil
+            delegate?.nativeAlternativePayment(didEmitEvent: .willStartRedirect(.init(redirect: redirect)))
+            if await openDeepLink(url: redirect.url) {
+                return .init(success: true, key: redirect.key)
+            }
+            logger.info("Unable to open deep link, trying next redirect if any.")
+            failureReason = .appNotOpened
         case .web:
+            delegate?.nativeAlternativePayment(didEmitEvent: .willStartRedirect(.init(redirect: redirect)))
             let authenticationRequest = POWebAuthenticationRequest(
                 url: redirect.url,
                 callback: configuration.redirect.callback,
                 prefersEphemeralSession: configuration.redirect.prefersEphemeralSession
             )
-            let returnUrl = try await webAuthenticationSession.authenticate(using: authenticationRequest)
-            redirectResult = .init(success: true, result: .init(url: returnUrl))
+            do throws(POFailure) {
+                let returnUrl = try await webAuthenticationSession.authenticate(using: authenticationRequest)
+                return .init(success: true, key: redirect.key, result: .init(url: returnUrl))
+            } catch {
+                failureReason = error.failureCode == .Mobile.cancelled ? .cancelled : .error
+            }
         default:
-            throw POFailure(errorDescription: "Unknown redirect type.", code: .Mobile.internal)
+            logger.warn("Skipping redirect of unknown type: \(redirect.type.rawValue).")
+            failureReason = .error
         }
-        let response = try await serviceAdapter.continuePayment(
-            with: .init(
-                flow: configuration.flow,
-                redirect: redirectResult,
-                localeIdentifier: configuration.localization.localeOverride?.identifier
-            )
+        return .init(
+            success: false,
+            key: nil,
+            failureReason: failureReason,
+            failedLinkKeys: redirect.key.map { [$0] },
+            result: nil
         )
-        await setState(with: response)
     }
 
     private func openDeepLink(url: URL) async -> Bool {
@@ -1075,6 +1127,7 @@ final class NativeAlternativePaymentDefaultInteractor:
             invoice: response.invoice,
             elements: response.elements,
             redirect: response.redirect,
+            alternativeRedirects: response.alternativeRedirects,
             availableActions: response.availableActions
         )
         switch state {

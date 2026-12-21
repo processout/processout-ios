@@ -65,6 +65,9 @@ enum NativeAlternativePaymentInteractorState {
         /// Redirect information.
         let redirect: PONativeAlternativePaymentRedirectV2
 
+        /// The redirects to try in order if `redirect` fails.
+        let alternativeRedirects: [PONativeAlternativePaymentRedirectV2]
+
         /// Boolean value indicating whether user should be able to manually cancel payment in current state.
         var isCancellable: Bool
     }

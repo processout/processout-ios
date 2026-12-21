@@ -32,6 +32,9 @@ public struct PONativeAlternativePaymentRedirectV2: Decodable, Sendable {
     /// Boolean value indicating whether backend expects redirect confirmation after customer
     /// is redirected to url.
     public let confirmationRequired: Bool
+
+    /// The key that identifies the redirect among the redirects of the same customer action, if any.
+    public let key: String?
 }
 
 extension PONativeAlternativePaymentRedirectV2.RedirectType: Decodable {

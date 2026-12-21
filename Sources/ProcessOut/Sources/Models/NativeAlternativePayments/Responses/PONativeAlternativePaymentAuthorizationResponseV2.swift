@@ -30,6 +30,9 @@ public struct PONativeAlternativePaymentAuthorizationResponseV2: Sendable, Decod
     /// Redirect details.
     public let redirect: PONativeAlternativePaymentRedirectV2?
 
+    /// The other redirects of the customer action that did not fail, in the order to try them.
+    public let alternativeRedirects: [PONativeAlternativePaymentRedirectV2]?
+
     /// Currently available actions to advance payment.
     public let availableActions: [PONativeAlternativePaymentAvailableActionV2]?
 }
