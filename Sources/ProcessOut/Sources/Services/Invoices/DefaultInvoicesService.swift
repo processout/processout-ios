@@ -132,10 +132,51 @@ final class DefaultInvoicesService: POInvoicesService {
             )
             newRequest = request.replacing(source: newSource)
         } catch {
+            let recoveredResponse = await recoverInvoiceAuthorization(
+                from: error, whileHandling: customerAction, lastRequest: request, threeDSService: threeDSService
+            )
+            if let recoveredResponse {
+                return recoveredResponse
+            }
             logger.warn("Did fail to authorize invoice: \(error)", attributes: [.invoiceId: request.invoiceId])
             throw error
         }
         return try await _authorizeInvoice(request: newRequest, threeDSService: threeDSService)
+    }
+
+    /// Attempts to continue the authorization if the customer closed the web page.
+    ///
+    /// - Returns: The response of the backend if it doesn't require another action. If the failure isn't recoverable
+    /// or the backend doesn't complete the authorization, returns `nil`.
+    private func recoverInvoiceAuthorization(
+        from failure: POFailure,
+        whileHandling customerAction: _CustomerAction,
+        lastRequest: POInvoiceAuthorizationRequest,
+        threeDSService: PO3DS2Service
+    ) async -> POInvoiceAuthorizationResponse? {
+        guard customerActionsService.canRecover(from: failure, whileHandling: customerAction) else {
+            return nil
+        }
+        // Empty source continues the started payment, whereas the last source could be an already used fingerprint.
+        let newRequest = lastRequest.replacing(source: "")
+        do throws(POFailure) {
+            let response = try await repository.authorizeInvoice(
+                request: .init(request: newRequest, threeDSServiceVersion: threeDSService.version)
+            )
+            if response.customerAction == nil {
+                return .init(customerTokenId: response.customerTokenId, outcome: response.outcome)
+            }
+            logger.info(
+                "Unable to recover invoice authorization, customer action is still required.",
+                attributes: [.invoiceId: lastRequest.invoiceId]
+            )
+        } catch {
+            logger.info(
+                "Did fail to recover invoice authorization: \(error)",
+                attributes: [.invoiceId: lastRequest.invoiceId]
+            )
+        }
+        return nil
     }
 }
 
