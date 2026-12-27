@@ -20,6 +20,8 @@ public protocol POCustomerTokensService: POService { // sourcery: AutoCompletion
     func createCustomerToken(request: POCreateCustomerTokenRequest) async throws(POFailure) -> POCustomerToken
 
     /// Assigns new source to existing customer token and optionally verifies it.
+    ///
+    /// - Note: If the customer cancels during a web redirect, the SDK validates the cancellation with the backend.
     func assignCustomerToken(
         request: POAssignCustomerTokenRequest, threeDSService: PO3DS2Service
     ) async throws(POFailure) -> POCustomerToken
