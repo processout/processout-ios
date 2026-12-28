@@ -77,11 +77,13 @@ final class DefaultCustomerTokensService: POCustomerTokensService {
                 )
                 newRequest = request.replacing(source: newSource)
             } catch {
-                var attributes: [POLogAttributeKey: String] = [
-                    .customerId: request.customerId, .customerTokenId: request.tokenId
-                ]
-                attributes[.invoiceId] = request.invoiceId
-                logger.warn("Did fail to assign customer token: \(error)", attributes: attributes)
+                let recoveredToken = await recoverCustomerTokenAssignment(
+                    from: error, whileHandling: customerAction, lastRequest: request, threeDSService: threeDSService
+                )
+                if let recoveredToken {
+                    return recoveredToken
+                }
+                logger.warn("Did fail to assign customer token: \(error)", attributes: logAttributes(for: request))
                 throw error
             }
             return try await _assignCustomerToken(request: newRequest, threeDSService: threeDSService)
@@ -91,6 +93,48 @@ final class DefaultCustomerTokensService: POCustomerTokensService {
         }
         logger.error("Unexpected response, either token or action should be set.")
         throw POFailure(message: "Unable to assign customer token.", code: .Mobile.internal)
+    }
+
+    /// Attempts to continue the assignment if the customer closed the web page.
+    ///
+    /// - Returns: The token that the backend returned if it doesn't require another action. If the failure isn't
+    /// recoverable or the backend doesn't complete the assignment, returns `nil`.
+    private func recoverCustomerTokenAssignment(
+        from failure: POFailure,
+        whileHandling customerAction: _CustomerAction,
+        lastRequest: POAssignCustomerTokenRequest,
+        threeDSService: PO3DS2Service
+    ) async -> POCustomerToken? {
+        guard customerActionsService.canRecover(from: failure, whileHandling: customerAction) else {
+            return nil
+        }
+        // Empty source continues the started verification, whereas the last source could be an already used fingerprint.
+        let newRequest = lastRequest.replacing(source: "")
+        do throws(POFailure) {
+            let response = try await repository.assignCustomerToken(
+                request: .init(request: newRequest, threeDSServiceVersion: threeDSService.version)
+            )
+            if response.customerAction == nil, let token = response.token {
+                return token
+            }
+            logger.info(
+                "Unable to recover customer token assignment, customer action is still required.",
+                attributes: logAttributes(for: lastRequest)
+            )
+        } catch {
+            logger.info(
+                "Did fail to recover customer token assignment: \(error)", attributes: logAttributes(for: lastRequest)
+            )
+        }
+        return nil
+    }
+
+    private func logAttributes(for request: POAssignCustomerTokenRequest) -> [POLogAttributeKey: String] {
+        var attributes: [POLogAttributeKey: String] = [
+            .customerId: request.customerId, .customerTokenId: request.tokenId
+        ]
+        attributes[.invoiceId] = request.invoiceId
+        return attributes
     }
 }
 

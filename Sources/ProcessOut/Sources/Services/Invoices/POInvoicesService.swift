@@ -20,9 +20,13 @@ public protocol POInvoicesService: POService { // sourcery: AutoCompletion
     func invoice(request: POInvoiceRequest) async throws(POFailure) -> POInvoice
 
     /// Performs invoice authorization with given request.
+    ///
+    /// - Note: If the customer cancels during a web redirect, the SDK validates the cancellation with the backend.
     func authorizeInvoice(request: POInvoiceAuthorizationRequest, threeDSService: PO3DS2Service) async throws(POFailure)
 
     /// Performs invoice authorization with given request.
+    ///
+    /// - Note: If the customer cancels during a web redirect, the SDK validates the cancellation with the backend.
     @_disfavoredOverload
     func authorizeInvoice(
         request: POInvoiceAuthorizationRequest, threeDSService: PO3DS2Service
@@ -61,6 +65,8 @@ public protocol POInvoicesService: POService { // sourcery: AutoCompletion
 extension POInvoicesService {
 
     /// Performs invoice authorization with given request.
+    ///
+    /// - Note: If the customer cancels during a web redirect, the SDK validates the cancellation with the backend.
     public func authorizeInvoice(
         request: POInvoiceAuthorizationRequest, threeDSService: PO3DS2Service
     ) async throws(POFailure) {

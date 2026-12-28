@@ -534,6 +534,41 @@ struct DefaultThreeDSServiceTests {
         #expect(value == expectedValue)
     }
 
+    // MARK: - Recovery
+
+    @Test(arguments: [_CustomerAction.ActionType.redirect, .url])
+    func canRecover_whenWebRedirectIsCancelled_returnsTrue(actionType: _CustomerAction.ActionType) {
+        // When
+        let canRecover = sut.canRecover(
+            from: .init(code: .Mobile.cancelled), whileHandling: .init(type: actionType, value: "")
+        )
+
+        // Then
+        #expect(canRecover)
+    }
+
+    @Test(arguments: [_CustomerAction.ActionType.fingerprint, .fingerprintMobile, .challengeMobile])
+    func canRecover_whenOtherActionIsCancelled_returnsFalse(actionType: _CustomerAction.ActionType) {
+        // When
+        let canRecover = sut.canRecover(
+            from: .init(code: .Mobile.cancelled), whileHandling: .init(type: actionType, value: "")
+        )
+
+        // Then
+        #expect(!canRecover)
+    }
+
+    @Test
+    func canRecover_whenFailureIsNotCancellation_returnsFalse() {
+        // When
+        let canRecover = sut.canRecover(
+            from: .init(code: .Mobile.generic), whileHandling: .init(type: .redirect, value: "")
+        )
+
+        // Then
+        #expect(!canRecover)
+    }
+
     // MARK: - Private Properties
 
     private let sut: DefaultCustomerActionsService

@@ -147,6 +147,22 @@ struct SerialCustomerActionsServiceDecoratorTests {
         }
     }
 
+    @Test(arguments: [true, false])
+    func canRecover_returnsValueOfService(expectedValue: Bool) {
+        // Given
+        let mockService = MockCustomerActionsService()
+        mockService.canRecoverFromClosure = { _, _ in expectedValue }
+        let sut = SerialCustomerActionsServiceDecorator(service: mockService)
+
+        // When
+        let canRecover = sut.canRecover(
+            from: .init(code: .Mobile.cancelled), whileHandling: .init(type: .redirect, value: "")
+        )
+
+        // Then
+        #expect(canRecover == expectedValue)
+    }
+
     // MARK: - Private Methods
 
     private static func request(value: String) -> CustomerActionRequest {

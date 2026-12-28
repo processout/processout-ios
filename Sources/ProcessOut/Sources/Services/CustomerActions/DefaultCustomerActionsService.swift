@@ -54,6 +54,18 @@ final class DefaultCustomerActionsService: CustomerActionsService {
         }
     }
 
+    func canRecover(from failure: POFailure, whileHandling customerAction: _CustomerAction) -> Bool {
+        guard failure.failureCode == .Mobile.cancelled else {
+            return false
+        }
+        switch customerAction.type {
+        case .redirect, .url:
+            return true
+        case .fingerprint, .fingerprintMobile, .challengeMobile:
+            return false
+        }
+    }
+
     // MARK: - Private Nested Types
 
     private enum Constants {

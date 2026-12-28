@@ -45,6 +45,10 @@ actor SerialCustomerActionsServiceDecorator: CustomerActionsService {
         return try result.get()
     }
 
+    nonisolated func canRecover(from failure: POFailure, whileHandling customerAction: _CustomerAction) -> Bool {
+        service.canRecover(from: failure, whileHandling: customerAction)
+    }
+
     // MARK: - Private Properties
 
     private let service: CustomerActionsService
